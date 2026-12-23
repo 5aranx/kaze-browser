@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+base=$(dirname "$(readlink -f -- "$0")")
+if ! /usr/bin/python3 -c 'import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("WebKit2", "4.1")
+'; then
+    echo 'Search requires system Python 3, PyGObject, GTK 3 and WebKitGTK 4.1. See INSTALL.md.' >&2
+    exit 1
+fi
+exec /usr/bin/python3 -B "$base/main.py" "$@"

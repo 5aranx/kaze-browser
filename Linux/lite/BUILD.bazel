@@ -1,0 +1,19 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//bazel:rules.bzl", "rattle_binary")
+
+# build-rattle.sh stages this package inside the upstream Rattle workspace.
+cc_library(
+    name = "ui",
+    srcs = ["ui.o"],
+    linkopts = ["-lgtk-3", "-lgdk-3", "-lgobject-2.0", "-lglib-2.0", "-ldl", "-ljson-glib-1.0", "-lgio-2.0"],
+    alwayslink = True,
+)
+
+rattle_binary(
+    name = "kaze",
+    root = "browser.rt",
+    srcs = ["browser.rt"],
+    cc_deps = [":ui"],
+    deps = ["//library/std"],
+    proved = False,
+)

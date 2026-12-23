@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+  <title>Kaze</title>
+  <defs>
+    <linearGradient id="night" x2=".3" y2="1">
+      <stop stop-color="#253550"/>
+      <stop offset="1" stop-color="#0c1526"/>
+    </linearGradient>
+    <linearGradient id="air" x2="1" y2=".15">
+      <stop stop-color="#bceaff"/>
+      <stop offset="1" stop-color="#68baff"/>
+    </linearGradient>
+  </defs>
+  <rect x="5" y="5" width="118" height="118" rx="32" fill="url(#night)"/>
+  <path fill="#f8fcff" d="M19 65C36 45 64 59 82 51C95 45 88 30 78 36C75 38 74 41 74 44C67 34 80 23 92 30C105 38 100 55 87 60C69 67 44 54 19 65Z"/>
+  <path fill="url(#air)" d="M28 81C44 60 74 77 108 62C92 81 67 75 51 77C42 78 35 80 28 81Z"/>
+  <path fill="url(#air)" d="M45 90C57 82 70 84 82 82C72 91 56 88 45 90Z"/>
+</svg>

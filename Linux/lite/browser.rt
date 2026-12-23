@@ -1,0 +1,291 @@
+#![dialect(Rust)]
+// GTK only borrows our bytes until each call returns. No callback into
+// this loop is possible while a tab is being updated.
+unsafe extern "C" {
+    fn ui_start(private: i32);
+    fn ui_next() -> i32;
+    fn ui_text(kind: i32) -> *const u8;
+    fn ui_restore(field: i32) -> i32;
+    fn ui_drop(index: i32);
+    fn ui_record(
+        index: i32,
+        url: *const u8,
+        len: usize,
+        title: *const u8,
+        length: usize,
+        pinned: i32,
+    );
+    fn ui_show(index: i32, url: *const u8, len: usize, reset: i32);
+    fn ui_row(index: i32, label: *const u8, len: usize, selected: i32);
+    fn ui_command(action: i32);
+}
+
+struct Tab {
+    url: String,
+    title: String,
+    pinned: bool,
+}
+
+fn tab(url: String) -> Tab {
+    Tab {
+        url,
+        title: String::new(),
+        pinned: false,
+    }
+}
+
+fn resolve(input: &str) -> String {
+    let s = input.trim();
+    if s.is_empty() || s.bytes().any(|c| c < 32 || c == 127) {
+        return String::new();
+    }
+    let lower = s.to_ascii_lowercase();
+    let explicit = lower.starts_with("https://") || lower.starts_with("http://");
+    let address = if explicit {
+        s.split_once("://").unwrap().1
+    } else {
+        s
+    };
+    let host = address.split(['/', '?', '#']).next().unwrap_or("");
+    let local = host.split(':').next().unwrap_or("") == "localhost"
+        || host.starts_with("127.")
+        || host.starts_with("[::1]");
+    if explicit || (!s.contains(' ') && (host.contains('.') || local)) {
+        if host.is_empty() || host.contains('@') || host.contains(' ') || host.contains('\\') {
+            return String::new();
+        }
+        if !host.starts_with('[') {
+            if let Some((name, port)) = host.split_once(':') {
+                if name.is_empty() || port.parse::<u16>().is_err() {
+                    return String::new();
+                }
+            }
+        }
+        if explicit {
+            return s.replace(' ', "%20");
+        }
+        let scheme = if local { "http" } else { "https" };
+        return format!("{}://{}", scheme, s);
+    }
+    if s.starts_with('/') || s.starts_with("~/") || host.contains(':') || host.contains('@') {
+        return String::new();
+    }
+    let mut out = String::from("https://www.google.com/search?q=");
+    let hex = b"0123456789ABCDEF";
+    for c in s.bytes() {
+        if c.is_ascii_alphanumeric() || b"-._~".contains(&c) {
+            out.push(c as char);
+        } else {
+            out.push('%');
+            out.push(hex[(c / 16) as usize] as char);
+            out.push(hex[(c % 16) as usize] as char);
+        }
+    }
+    out
+}
+
+fn read_field(kind: i32) -> String {
+    // ui_text always returns a valid NUL-terminated GTK/WebKit UTF-8 string.
+    unsafe {
+        let ptr = ui_text(kind);
+        let mut len = 0;
+        while *ptr.add(len) != 0 {
+            len += 1;
+        }
+        let bytes = std::slice::from_raw_parts(ptr, len);
+        std::str::from_utf8(bytes).unwrap_or("").to_string()
+    }
+}
+
+fn render(tabs: &[Tab], active: usize) {
+    unsafe {
+        ui_command(20);
+    }
+    for (i, item) in tabs.iter().enumerate() {
+        unsafe {
+            ui_record(
+                i as i32,
+                item.url.as_ptr(),
+                item.url.len(),
+                item.title.as_ptr(),
+                item.title.len(),
+                item.pinned as i32,
+            );
+        }
+    }
+    for pinned in [true, false] {
+        for (i, item) in tabs.iter().enumerate() {
+            if item.pinned != pinned {
+                continue;
+            }
+            let label = if !item.title.is_empty() {
+                &item.title[..]
+            } else if !item.url.is_empty() {
+                &item.url[..]
+            } else {
+                "New tab"
+            };
+            let display = if pinned {
+                format!("◆  {}", label)
+            } else {
+                label.to_string()
+            };
+            let label = &display;
+            unsafe {
+                ui_row(i as i32, label.as_ptr(), label.len(), (active == i) as i32);
+            }
+        }
+    }
+    unsafe {
+        ui_command(21);
+    }
+}
+
+fn main() {
+    let mut private = false;
+    let mut tabs = Vec::new();
+    for arg in std::env::args().skip(1) {
+        if arg == "--private" {
+            private = true;
+            continue;
+        }
+        let url = resolve(&arg);
+        if !url.is_empty() {
+            tabs.push(tab(url));
+        }
+    }
+    unsafe {
+        ui_start(private as i32);
+    }
+    let mut closed = Vec::new();
+    let requested = tabs;
+    let mut tabs = Vec::new();
+    let count = unsafe { ui_restore(-1) };
+    for i in 0..count {
+        let url = read_field(100 + i * 2);
+        if url.is_empty() || url.starts_with("http://") || url.starts_with("https://") {
+            tabs.push(Tab {
+                url,
+                title: read_field(101 + i * 2),
+                pinned: unsafe { ui_restore(i) } != 0,
+            });
+        }
+    }
+    let mut active = if requested.is_empty() {
+        (unsafe { ui_restore(-2) }) as usize
+    } else {
+        tabs.len()
+    };
+    tabs.extend(requested);
+    if tabs.is_empty() {
+        tabs.push(tab(String::new()));
+    }
+    active = active.min(tabs.len() - 1);
+    let mut reset = true;
+    loop {
+        let url = &tabs[active].url;
+        unsafe {
+            ui_show(active as i32, url.as_ptr(), url.len(), reset as i32);
+        }
+        render(&tabs, active);
+        loop {
+            let action = unsafe { ui_next() };
+            reset = true;
+            match action {
+                0 => return,
+                1 => {
+                    let url = resolve(&read_field(0));
+                    if url.is_empty() {
+                        unsafe {
+                            ui_command(22);
+                        }
+                        continue;
+                    }
+                    tabs[active].url = url;
+                    tabs[active].title.clear();
+                    reset = false;
+                }
+                2 | 8 => {
+                    let url = if action == 8 {
+                        resolve(&read_field(3))
+                    } else {
+                        String::new()
+                    };
+                    tabs.push(tab(url));
+                    active = tabs.len() - 1;
+                }
+                3 => {
+                    unsafe {
+                        ui_drop(active as i32);
+                    }
+                    let old = tabs.remove(active);
+                    if !old.url.is_empty() {
+                        if closed.len() == 20 {
+                            closed.remove(0);
+                        }
+                        closed.push(old);
+                    }
+                    if tabs.is_empty() {
+                        tabs.push(tab(String::new()));
+                    }
+                    active = active.min(tabs.len() - 1);
+                }
+                4 => {
+                    let url = read_field(1);
+                    if !url.is_empty() {
+                        tabs[active].url = url;
+                    }
+                    tabs[active].title = read_field(2);
+                    render(&tabs, active);
+                    continue;
+                }
+                7 => {
+                    tabs[active].pinned = !tabs[active].pinned;
+                    render(&tabs, active);
+                    continue;
+                }
+                9 => {
+                    if let Some(old) = closed.pop() {
+                        tabs.push(old);
+                        active = tabs.len() - 1;
+                    } else {
+                        continue;
+                    }
+                }
+                5 | 6 if tabs.len() > 1 => {
+                    let step = if action == 5 { 1 } else { tabs.len() - 1 };
+                    active = (active + step) % tabs.len();
+                }
+                n if n >= 100 => {
+                    let target = (n - 100) as usize;
+                    if target == active || target >= tabs.len() {
+                        continue;
+                    }
+                    active = target;
+                }
+                _ => continue,
+            }
+            break;
+        }
+    }
+}
+
+#[test]
+fn addresses() {
+    assert_eq!(resolve("localhost:3000"), "http://localhost:3000");
+    assert_eq!(resolve("example.org"), "https://example.org");
+    assert_eq!(
+        resolve("c++ & π"),
+        "https://www.google.com/search?q=c%2B%2B%20%26%20%CF%80"
+    );
+    for bad in [
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "https://",
+        "/secret",
+        "x@y.org",
+        "file:///x",
+    ] {
+        assert!(resolve(bad).is_empty());
+    }
+}

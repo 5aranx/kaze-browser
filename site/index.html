@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kaze — A lightweight browser for Linux</title>
+<meta name="description" content="Kaze is a small, open-source browser for Linux. Explore vertical tabs, built-in ad blocking and optional Memory saver.">
+<link rel="icon" href="mark.svg">
+<link rel="preload" as="font" type="font/woff2" href="inter.woff2" crossorigin>
+<link rel="preload" as="image" href="fuji.webp" media="(min-aspect-ratio: 9/10)">
+<link rel="preload" as="image" href="fuji-portrait.webp" media="(max-aspect-ratio: 899/1000)">
+<link rel="stylesheet" href="site.css">
+<script defer src="site.js"></script>
+</head>
+<body>
+<div class="hero" id="top">
+<header>
+<a href="#top" class="brand"><img src="mark.svg" width="38" height="38" alt="">Kaze<span class="seal" aria-hidden="true" lang="ja">風</span></a>
+<nav aria-label="Main" id="nav"><a href="#features">Features</a><a href="#install">Install</a><a href="#faq">FAQ</a></nav>
+<a class="source" download href="Kaze-source.tar.gz" aria-label="Download Kaze source code"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Source code</a>
+<button class="menu" aria-label="Menu" aria-controls="nav" aria-expanded="false"><span></span><span></span></button>
+</header>
+<div class="intro">
+<div class="kicker" lang="ja">風のように、軽やかに</div>
+<h1>Browse <em>lightly.</em></h1>
+<p>A lightweight, open-source browser for Linux.</p>
+<a class="cta" download href="Kaze-x86_64.tar.gz"><img src="linux.svg" width="23" height="23" alt="">Download for Linux</a>
+<div class="meta">x86_64 <b>·</b> 190 KB <b>·</b> Free preview</div>
+</div>
+</div>
+<main>
+<section id="features">
+<div class="sectionhead"><span>Features <i lang="ja">機能</i></span><h2>Room for the page.</h2></div>
+<div class="showcase">
+<div class="choices">
+<details open name="feature"><summary>Vertical tabs</summary><p>Pin the pages you use most. Kaze remembers your tabs when you quit and loads them as you select them.</p></details>
+<details name="feature"><summary>Memory saver</summary><p>Keep background tabs live, or unload them to free memory. Save your work first. Unloaded pages reopen from their URLs.</p></details>
+<details name="feature"><summary>Ad blocking</summary><p>WebKit filters requests to 53 third-party ad and tracking domains. Turn blocking off in the menu if a page needs it.</p></details>
+<details name="feature"><summary>Private windows</summary><p>Start a separate session with Ctrl + Shift + N. Its history, cookies and tabs disappear when you close the window. Downloads stay on disk.</p></details>
+</div>
+<div class="demo" aria-label="Illustration of Kaze’s browser features">
+<div class="window">
+<div class="toolbar"><img alt="" width="19" src="mark.svg"><span id="address">fuji.example</span><svg viewBox="0 0 20 20" width="18" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16"/></svg></div>
+<div class="inside"><div class="tabs"><span>◆ &nbsp; Lake notes</span><span>Field guide</span><span>Weather</span><span>Reading list</span></div><div class="view"><div id="sample">Lake notes</div></div></div>
+</div>
+</div>
+</div>
+</section>
+<section id="install">
+<div class="sectionhead"><span>Install <i lang="ja">使い方</i></span><h2>Get Kaze for Linux.</h2></div>
+<div class="setup"><div><p>Download the x86_64 archive, then open a terminal in the folder where you saved it. Extract the files and launch Kaze.</p><a class="cta" download href="Kaze-x86_64.tar.gz"><img src="linux.svg" width="22" height="22" alt="">Download for Linux</a></div>
+<div><div class="terminal"><button id="copy">Copy</button><pre><code id="commands">tar -xzf Kaze-x86_64.tar.gz
+cd Kaze
+./kaze</code></pre></div>
+<p class="note">Requires GTK 3, JSON-GLib and WebKitGTK 4.1 (2.40 or newer). On Arch Linux, install <code>gtk3</code>, <code>json-glib</code> and <code>webkit2gtk-4.1</code>.</p></div></div>
+</section>
+<section id="faq">
+<div class="sectionhead"><span>FAQ <i lang="ja">よくある質問</i></span><h2>Good to know.</h2></div>
+<div class="questions">
+<details><summary>How is the download so small?</summary><p>Kaze uses the WebKitGTK engine installed on your system. The archive includes the browser executable, source and a sample extension. Shared system libraries are separate.</p></details>
+<details><summary>Will it work on my distribution?</summary><p>This preview targets Arch Linux on x86_64. If your distribution uses an older glibc, you may need a local build. The <a href="Kaze-source.tar.gz" download>source archive</a> includes a README and build script.</p></details>
+<details><summary>Can I install extensions?</summary><p>Use Extensions in the menu to load a trusted local folder with Manifest V2 or V3 content scripts and CSS. Chrome Web Store installs and background workers are unsupported. Extensions stay off in private windows.</p></details>
+<details><summary>Where does Kaze store my data?</summary><p>Bookmarks, cookies and session information stay in the SearchLite folder under your Linux user data directory, usually <code>~/.local/share/SearchLite</code>. Searches go to Google when submitted.</p></details>
+<details><summary>How do I update Kaze?</summary><p>Close Kaze, extract the latest download into a new folder and run the new executable. It uses the same profile. Update WebKitGTK through your distribution’s package manager.</p></details>
+<details><summary>How is Kaze related to Search?</summary><p>Kaze is an independent Linux port of <a href="https://github.com/driceroland/Search">Search by Office Commun</a>. The preview uses a GTK interface and a browser core built with rustc from Rattle’s Rust dialect. The MIT license is included in the download.</p></details>
+</div>
+</section>
+</main>
+<footer><a class="brand" href="#top"><img src="mark.svg" width="32" height="32" alt="">Kaze</a><a href="Kaze-source.tar.gz" download>Source code</a><a href="#install">Install</a><a href="#top">Back to top</a></footer>
+</body></html>

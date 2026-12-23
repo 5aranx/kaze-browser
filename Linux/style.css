@@ -1,0 +1,14 @@
+#shell, #blank { background: @theme_base_color; color: @theme_text_color; }
+#rail { border-right: 1px solid alpha(@theme_text_color,.11); padding: 9px; }
+#rail button, #finder button { background: transparent; border: none; box-shadow: none; color: @theme_text_color; padding: 6px; min-height: 20px; min-width: 20px; border-radius: 8px; }
+#rail button:hover, #finder button:hover { background: alpha(@theme_text_color,.065); }
+#rail #selected { background: alpha(@theme_text_color,.105); }
+#rail #pin { background: alpha(@theme_text_color,.045); }
+#rail label { font-size: 13px; }
+#rail #origin { font-size: 12px; opacity: .75; }
+#address { background: @theme_base_color; color: @theme_text_color; font-size: 17px; padding: 12px 16px; border-radius: 14px; border: 1px solid alpha(@theme_text_color,.15); box-shadow: 0 6px 24px alpha(black,.12); }
+#address image { padding-right: 10px; }
+#finder { background: @theme_base_color; padding: 6px; }
+#shell { font-family: "Inter", "Cantarell", sans-serif; }
+#rail #initial { background: alpha(@theme_text_color,.06); border-radius: 5px; font-size: 11px; }
+#rail #selected label { font-weight: 600; }
