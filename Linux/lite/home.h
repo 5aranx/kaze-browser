@@ -74,13 +74,9 @@ static void init_home(void) {
     tool(links,"folder-download-symbolic","Downloads (Ctrl+J)",G_CALLBACK(action),4);
     GtkCssProvider *style = gtk_css_provider_new();
     gtk_css_provider_load_from_data(style,
-        "#kaze-home label {font: italic 52px serif;color:#142b49;text-shadow:0 1px 6px #fff4da;}"
-        "#kaze-home entry,#kaze-home button {background:rgba(255,252,245,0.96);color:#142b49;border:0;border-radius:16px;box-shadow:0 3px 12px rgba(24,36,59,0.16);}"
-        "#kaze-home entry {padding:9px 17px;font-size:16px;}"
-        "#kaze-home entry placeholder {color:#526379;}"
-        "#kaze-home button {padding:9px;min-width:22px;min-height:22px;}"
-        "#kaze-home button:hover {background:#dce9fa;}"
-        "#kaze-home entry:focus {box-shadow:0 0 0 2px #5977aa;}",-1,NULL);
+        "#kaze-home label {font: italic 54px serif;color:#000000;text-shadow:0 1px 6px #F6F4EE;}"
+        "#kaze-home entry {padding:12px 20px;font-size:16px;border-radius:32px;}"
+        "#kaze-home button {padding:11px;min-width:22px;min-height:22px;border-radius:24px;}",-1,NULL);
     gtk_style_context_add_provider_for_screen(gtk_widget_get_screen(window),GTK_STYLE_PROVIDER(style),600);
     g_object_unref(style);
 }

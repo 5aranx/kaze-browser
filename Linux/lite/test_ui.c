@@ -23,9 +23,9 @@ static gboolean drive(gpointer unused) {
     if (private_mode) {
         g_assert(gtk_widget_get_visible(home) && landscape);
         if (g_getenv("KAZE_PREVIEW")) {
-            cairo_surface_t *shot = cairo_image_surface_create(CAIRO_FORMAT_RGB24,550,360);
+            cairo_surface_t *shot = cairo_image_surface_create(CAIRO_FORMAT_RGB24,
+                gtk_widget_get_allocated_width(window),gtk_widget_get_allocated_height(window));
             cairo_t *cr = cairo_create(shot);
-            cairo_scale(cr,550.0/gtk_widget_get_allocated_width(window),360.0/gtk_widget_get_allocated_height(window));
             gtk_widget_draw(window,cr);
             cairo_surface_write_to_png(shot,g_getenv("KAZE_PREVIEW"));
             cairo_destroy(cr);
@@ -73,6 +73,13 @@ static gboolean drive(gpointer unused) {
             GdkEventKey shortcut = {.state=GDK_CONTROL_MASK,.keyval=GDK_KEY_t};
             key(window,&shortcut,NULL);
             g_assert(gtk_widget_is_focus(launch_field) && view==first);
+            GdkEventKey down = {.keyval=GDK_KEY_Down}, tab = {.keyval=GDK_KEY_Tab};
+            key(window,&down,NULL);
+            g_assert(gtk_list_box_row_get_index(gtk_list_box_get_selected_row(results))==1);
+            g_assert_cmpstr(gtk_entry_get_text(GTK_ENTRY(launch_field)),==,"");
+            key(window,&tab,NULL);
+            gtk_entry_set_text(GTK_ENTRY(launch_field),"downl");
+            g_assert(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(gtk_list_box_get_selected_row(results)),"command"))==4);
             GdkEventKey escape = {.keyval=GDK_KEY_Escape};
             key(window,&escape,NULL);
             g_assert(!gtk_widget_get_visible(launcher) && view==first);
@@ -82,6 +89,7 @@ static gboolean drive(gpointer unused) {
             g_assert(event==8 && !strcmp(popup,"kaze search"));
             event = -1;
             key(window,&shortcut,NULL);
+            key(window,&down,NULL);
             g_signal_emit_by_name(launch_field,"activate");
         }
         break;
@@ -159,24 +167,41 @@ static gboolean drive(gpointer unused) {
 }
 void ui_start(int priv) {
     start_browser(priv);
+    if (priv && g_getenv("KAZE_PREVIEW")) {
+        gtk_window_resize(GTK_WINDOW(window),1100,720);
+        light=g_getenv("KAZE_LIGHT")!=NULL;
+        apply_palette();
+    }
     if (auto_hide) toggle_hide(NULL, NULL);
     gtk_paned_set_position(GTK_PANED(split), 247);
     gtk_button_clicked(GTK_BUTTON(fold));
+    while (slide_tick) g_main_context_iteration(NULL,TRUE);
     g_assert(compact);
     ui_row(0, (const unsigned char *)"Test", 4, 1);
     gtk_widget_show_all(rows);
     GList *items = gtk_container_get_children(GTK_CONTAINER(rows));
     GtkWidget *title = g_object_get_data(items->data, "title");
     g_assert(!gtk_widget_get_visible(title));
+    g_assert(gtk_widget_get_halign(gtk_widget_get_parent(title)) == GTK_ALIGN_CENTER);
     toggle_hide(NULL, NULL);
+    g_assert_cmpint(gtk_widget_get_margin_start(content_frame),==,gtk_widget_get_margin_end(content_frame));
+    g_assert_cmpint(gtk_widget_get_margin_top(content_frame),==,gtk_widget_get_margin_bottom(content_frame));
     g_assert(gtk_widget_get_visible(title));
     g_assert(gtk_widget_get_parent(rail) == panel);
     GdkEventCrossing enter = {.type = GDK_ENTER_NOTIFY};
     GdkEventCrossing leave = {.type = GDK_LEAVE_NOTIFY};
+    // Only synthetic crossings should drive this timer test on a live desktop.
+    g_signal_handlers_block_by_func(edge,crossing,NULL);
+    g_signal_handlers_block_by_func(panel,crossing,NULL);
+    g_signal_handlers_block_by_func(top_edge,top_crossing,NULL);
+    g_signal_handlers_block_by_func(top_panel,top_crossing,NULL);
     gtk_window_set_focus(GTK_WINDOW(window), NULL);
     top_crossing(top_edge, &enter, NULL);
     while (top_timer) g_main_context_iteration(NULL, TRUE);
     g_assert(gtk_revealer_get_reveal_child(GTK_REVEALER(top_slide)));
+    gtk_popover_popup(GTK_POPOVER(menu_popup));
+    g_assert(gtk_widget_get_visible(menu_popup));
+    gtk_popover_popdown(GTK_POPOVER(menu_popup));
     top_crossing(top_panel, &leave, NULL);
     while (top_timer) g_main_context_iteration(NULL, TRUE);
     g_assert(!gtk_revealer_get_reveal_child(GTK_REVEALER(top_slide)));
@@ -193,10 +218,15 @@ void ui_start(int priv) {
     crossing(panel, &leave, NULL);
     while (hover_timer) g_main_context_iteration(NULL, TRUE);
     g_assert(!gtk_revealer_get_reveal_child(GTK_REVEALER(drawer)));
+    g_signal_handlers_unblock_by_func(edge,crossing,NULL);
+    g_signal_handlers_unblock_by_func(panel,crossing,NULL);
+    g_signal_handlers_unblock_by_func(top_edge,top_crossing,NULL);
+    g_signal_handlers_unblock_by_func(top_panel,top_crossing,NULL);
     toggle_hide(NULL, NULL);
     g_assert(gtk_widget_get_parent(rail) == split);
     g_assert(!gtk_widget_get_visible(title));
     gtk_button_clicked(GTK_BUTTON(fold));
+    while (slide_tick) g_main_context_iteration(NULL,TRUE);
     g_assert(gtk_widget_get_visible(title));
     g_assert_cmpint(gtk_paned_get_position(GTK_PANED(split)), ==, 247);
     gtk_widget_destroy(items->data);

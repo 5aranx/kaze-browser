@@ -5,7 +5,7 @@ static GKeyFile *session;
 static char *session_path, *restored;
 static int current, recorded;
 static gboolean saver, shield = TRUE;
-static gboolean compact, auto_hide;
+static gboolean compact, auto_hide, light;
 static int expanded_width = 224;
 static void session_init(void) {
     views = g_ptr_array_new();
@@ -26,6 +26,7 @@ static void session_init(void) {
     session_path = g_build_filename(dir, "session.ini", NULL);
     g_key_file_load_from_file(session, session_path, G_KEY_FILE_NONE, NULL);
     saver = g_key_file_get_boolean(session, "window", "saver", NULL);
+    light = g_key_file_get_boolean(session, "window", "offWhite", NULL);
     int width = g_key_file_get_integer(session, "window", "sidebarWidth", NULL);
     if (width >= 140 && width <= 4096) expanded_width = width;
     compact = g_key_file_get_boolean(session, "window", "rail", NULL);
@@ -36,6 +37,7 @@ static void session_save(void) {
     if (private_mode)
         return;
     g_key_file_set_boolean(session, "window", "saver", saver);
+    g_key_file_set_boolean(session, "window", "offWhite", light);
     g_key_file_set_integer(session, "window", "sidebarWidth", expanded_width);
     g_key_file_set_boolean(session, "window", "rail", compact);
     g_key_file_set_boolean(session, "window", "autoHide", auto_hide);

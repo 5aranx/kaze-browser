@@ -1,14 +1,16 @@
 # Kaze
 
-Kaze is a small, focused Linux browser built around GTK 3 and WebKitGTK. Its visual language takes cues from Japanese wind: quiet space, indigo ink, and a single moving stroke.
+Kaze is a lightweight Linux browser built with GTK 3 and WebKitGTK. Choose AMOLED black or off-white, and hide the controls when you want more space for the page.
 
 [Download for Linux](https://github.com/5aranx/kaze-browser/releases/latest) · [Website](https://5aranx.github.io/kaze-browser/) · [Keyboard shortcuts](Linux/lite/README.md)
 
-![Kaze’s Mount Fuji home page in a private window](preview.png)
+![Kaze’s Mount Fuji home page with auto-hide enabled](preview.png)
 
-## What's new in 0.2.0
+## What's new in 0.3.0
 
-Press **Ctrl+T** to search or open a URL in a new tab. Press **Esc** to cancel or **Enter** with an empty field to visit the Fuji home page.
+The sidebar now animates between widths and centers icons in compact mode. The floating menu and page frame have rounded corners. Both themes keep the original Mount Fuji wallpaper.
+
+Press **Ctrl+T** to search or open a URL in a new tab. Use **↑/↓** to choose a suggestion and **Enter** to open it. **Tab** switches to browser commands, including New blank tab for the Fuji home page. **Esc** cancels.
 
 Drag the divider to resize the sidebar. **Ctrl+S** collapses it to a narrow rail. **Ctrl+Alt+S** hides both bars until you move the pointer to the left or top edge.
 
@@ -32,7 +34,9 @@ These historical Linux measurements compare the GTK Python prototype with Kaze L
 | One local page | 184.6 MiB | 159.1 MiB | 14% lower |
 | Five supplied URLs | 247.5 MiB | 158.8 MiB | 36% lower |
 
-The 0.2.0 executable is **829 KiB**. The archive also includes artwork, source and a sample extension. GTK and WebKitGTK are shared system libraries.
+The 0.3.0 executable is **839 KiB**. The 1.2 MB archive includes artwork, source and a sample extension. GTK and WebKitGTK are shared system libraries.
+
+In an isolated Wayland test, disabling WebKit’s DMA-BUF renderer reduced process-tree PSS from 260.3 to 202.2 MiB with one local page loaded and four deferred tabs. The home page used 33.3 MiB. Results vary by graphics driver and page. See [rendering options](Linux/lite/README.md#browsing) if scrolling or video playback slows down.
 
 ## Download
 

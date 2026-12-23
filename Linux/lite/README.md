@@ -6,6 +6,8 @@ Run `./kaze` or `./kaze --private https://example.org` on x86-64 Linux. This pre
 
 ## Browsing
 
+Kaze defaults to disabling WebKit's DMA-BUF renderer to reduce memory use. If scrolling or video performance suffers, compare with `WEBKIT_DISABLE_DMABUF_RENDERER=0 ./kaze` after closing the browser. Memory saver separately unloads inactive tabs.
+
 Type an HTTP(S) address or submit a Google search. Address completion uses local history and bookmarks. Open the top-right menu for the library, downloads, extensions, private windows and memory controls.
 
 | Keys | Action |
@@ -24,7 +26,7 @@ Type an HTTP(S) address or submit a Google search. Address completion uses local
 
 **Background tabs stay live by default.** Restored and command-line tabs load when selected. Use the menu to pin a tab at the top of the sidebar. Memory saver unloads all other pages immediately and again each time you switch. Save your work first. Unloaded pages reopen from their URLs and can lose forms, media, scroll position and navigation history. Closing the browser saves tab addresses, titles, active position and pins. It does not save in-page state.
 
-**New tabs** open from Ctrl+T or the plus button. Enter a URL or search, press Enter with an empty field for the Fuji home page, or press Escape to cancel. Drag the sidebar divider to resize it.
+**New tabs** open from Ctrl+T or the plus button. The launcher highlights the first local suggestion. Use ↑ and ↓ to browse results, Enter to open the selection, or Escape to cancel. Type a URL or search to open it in a new tab. Tab switches to commands, including New blank tab for the Fuji home page. Drag the sidebar divider to resize it.
 
 **Block ads and trackers** combines the original WebKit filters with 1,330 third-party rules converted from EasyList using Brave’s adblock-rust. Reload after changing the setting. See [filter sources, license and limitations](BLOCKING.md).
 
