@@ -2,7 +2,7 @@
 
 Run these commands from the Linux directory in the Search checkout. This port uses the system Python 3 interpreter, PyGObject, GTK 3 and WebKitGTK 4.1. Install the dependencies for your distribution if needed.
 
-**Arch Linux / Ryoku**
+**Arch Linux**
 
 ```sh
 sudo pacman -S --needed python python-gobject gtk3 webkit2gtk-4.1
