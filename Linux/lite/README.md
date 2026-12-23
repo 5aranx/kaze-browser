@@ -10,19 +10,23 @@ Type an HTTP(S) address or submit a Google search. Address completion uses local
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+L / Ctrl+T / Ctrl+W | Edit address / new tab / close tab |
+| Ctrl+L / Ctrl+T / Ctrl+W | Edit address / open centered launcher / close tab |
+| Ctrl+S | Collapse or expand the sidebar |
+| Ctrl+Alt+S | Auto-hide both bars. Hover at the left or top edge to reveal them |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+Shift+T | Reopen a closed URL |
 | Alt+Left / Alt+Right / Ctrl+R | Back / forward / reload |
 | Ctrl+D / Ctrl+Shift+O | Toggle bookmark / manage bookmarks |
-| Ctrl+Y / Ctrl+Shift+J | History / downloads |
+| Ctrl+Y / Ctrl+J | History / downloads |
 | Ctrl+F / Esc | Find in page / dismiss |
 | Ctrl+plus / Ctrl+minus / Ctrl+0 | Zoom in / out / reset |
 | Ctrl+Shift+N / Ctrl+Q | New private window / quit this window |
 
 **Background tabs stay live by default.** Restored and command-line tabs load when selected. Use the menu to pin a tab at the top of the sidebar. Memory saver unloads all other pages immediately and again each time you switch. Save your work first. Unloaded pages reopen from their URLs and can lose forms, media, scroll position and navigation history. Closing the browser saves tab addresses, titles, active position and pins. It does not save in-page state.
 
-**Block ads and trackers** uses WebKit content filters with 53 third-party domains and generic cosmetic rules from the Mac project's Shield.swift. Reload a page after changing the setting. Coverage is limited and does not include the Mac browser’s site-specific video rules.
+**New tabs** open from Ctrl+T or the plus button. Enter a URL or search, press Enter with an empty field for the Fuji home page, or press Escape to cancel. Drag the sidebar divider to resize it.
+
+**Block ads and trackers** combines the original WebKit filters with 1,330 third-party rules converted from EasyList using Brave’s adblock-rust. Reload after changing the setting. See [filter sources, license and limitations](BLOCKING.md).
 
 **Extensions** accepts local unpacked Manifest V2/V3 folders containing HTTP(S) content scripts or CSS. Select Load unpacked, review the requested sites, and approve only code you trust. Scripts can read and change those pages. Test with the included sample-extension folder and reload https://example.org/ to see a green heading with a checkmark. Reload pages after enabling, disabling or removing an extension. The manager stores a snapshot. To update it, remove and import again. Scripts run in isolated worlds. This subset has no Chrome Web Store installation, chrome.* APIs, background workers, toolbar popups or native messaging. Document idle runs at document end.
 

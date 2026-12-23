@@ -21,6 +21,20 @@ static gboolean drive(gpointer unused) {
     }
     const char *title = view ? wk.web_view_get_title(view) : NULL;
     if (private_mode) {
+        g_assert(gtk_widget_get_visible(home) && landscape);
+        if (g_getenv("KAZE_PREVIEW")) {
+            cairo_surface_t *shot = cairo_image_surface_create(CAIRO_FORMAT_RGB24,550,360);
+            cairo_t *cr = cairo_create(shot);
+            cairo_scale(cr,550.0/gtk_widget_get_allocated_width(window),360.0/gtk_widget_get_allocated_height(window));
+            gtk_widget_draw(window,cr);
+            cairo_surface_write_to_png(shot,g_getenv("KAZE_PREVIEW"));
+            cairo_destroy(cr);
+            cairo_surface_destroy(shot);
+        }
+        gtk_entry_set_text(GTK_ENTRY(home_search),"kaze test");
+        g_signal_emit_by_name(home_search,"activate");
+        g_assert_cmpstr(gtk_entry_get_text(GTK_ENTRY(entry)), ==, "kaze test");
+        event = -1;
         g_assert(!view && !ext_db && recorded == 1);
         g_assert_cmpint(gtk_tree_model_iter_n_children(GTK_TREE_MODEL(library), NULL), ==, 0);
         g_print("Private profile isolation OK\n");
@@ -39,6 +53,8 @@ static gboolean drive(gpointer unused) {
         if (!title || !g_str_equal(title, "injected:blocked"))
             return TRUE;
         g_assert(filter);
+        g_assert(!gtk_widget_get_visible(home));
+        g_assert_cmpstr(wk.user_content_filter_get_identifier(filter), ==, FILTER_KEY);
         first = view;
         bookmark_toggle();
         g_assert(library_marked());
@@ -53,7 +69,21 @@ static gboolean drive(gpointer unused) {
         break;
     case 1:
         g_assert(ui_restore(0));
-        send_event(2);
+        {
+            GdkEventKey shortcut = {.state=GDK_CONTROL_MASK,.keyval=GDK_KEY_t};
+            key(window,&shortcut,NULL);
+            g_assert(gtk_widget_is_focus(launch_field) && view==first);
+            GdkEventKey escape = {.keyval=GDK_KEY_Escape};
+            key(window,&escape,NULL);
+            g_assert(!gtk_widget_get_visible(launcher) && view==first);
+            key(window,&shortcut,NULL);
+            gtk_entry_set_text(GTK_ENTRY(launch_field),"  kaze search  ");
+            g_signal_emit_by_name(launch_field,"activate");
+            g_assert(event==8 && !strcmp(popup,"kaze search"));
+            event = -1;
+            key(window,&shortcut,NULL);
+            g_signal_emit_by_name(launch_field,"activate");
+        }
         break;
     case 2:
         g_assert(!view && views->pdata[0] == first);
@@ -109,11 +139,13 @@ static gboolean drive(gpointer unused) {
         g_assert_cmpstr(saved, ==, "saved");
         gtk_widget_hide(dl_dialog);
         g_print("Download saved OK\n");
-        send_event(2);
+        show_launcher(NULL,NULL);
+        gtk_entry_set_text(GTK_ENTRY(launch_field),wk.web_view_get_uri(view));
+        g_signal_emit_by_name(launch_field,"activate");
         break;
     }
     case 7:
-        g_assert(current == 2);
+        g_assert(current == 2 && view && view != first);
         send_event(3);
         break;
     case 8:
@@ -127,6 +159,48 @@ static gboolean drive(gpointer unused) {
 }
 void ui_start(int priv) {
     start_browser(priv);
+    if (auto_hide) toggle_hide(NULL, NULL);
+    gtk_paned_set_position(GTK_PANED(split), 247);
+    gtk_button_clicked(GTK_BUTTON(fold));
+    g_assert(compact);
+    ui_row(0, (const unsigned char *)"Test", 4, 1);
+    gtk_widget_show_all(rows);
+    GList *items = gtk_container_get_children(GTK_CONTAINER(rows));
+    GtkWidget *title = g_object_get_data(items->data, "title");
+    g_assert(!gtk_widget_get_visible(title));
+    toggle_hide(NULL, NULL);
+    g_assert(gtk_widget_get_visible(title));
+    g_assert(gtk_widget_get_parent(rail) == panel);
+    GdkEventCrossing enter = {.type = GDK_ENTER_NOTIFY};
+    GdkEventCrossing leave = {.type = GDK_LEAVE_NOTIFY};
+    gtk_window_set_focus(GTK_WINDOW(window), NULL);
+    top_crossing(top_edge, &enter, NULL);
+    while (top_timer) g_main_context_iteration(NULL, TRUE);
+    g_assert(gtk_revealer_get_reveal_child(GTK_REVEALER(top_slide)));
+    top_crossing(top_panel, &leave, NULL);
+    while (top_timer) g_main_context_iteration(NULL, TRUE);
+    g_assert(!gtk_revealer_get_reveal_child(GTK_REVEALER(top_slide)));
+    GdkEventKey shortcut = {.state = GDK_CONTROL_MASK, .keyval = GDK_KEY_l};
+    key(window, &shortcut, NULL);
+    g_assert(gtk_widget_is_focus(entry));
+    g_assert(gtk_revealer_get_reveal_child(GTK_REVEALER(top_slide)));
+    gtk_window_set_focus(GTK_WINDOW(window), NULL);
+    while (top_timer) g_main_context_iteration(NULL, TRUE);
+    g_assert(!gtk_revealer_get_reveal_child(GTK_REVEALER(top_slide)));
+    crossing(edge, &enter, NULL);
+    while (hover_timer) g_main_context_iteration(NULL, TRUE);
+    g_assert(gtk_revealer_get_reveal_child(GTK_REVEALER(drawer)));
+    crossing(panel, &leave, NULL);
+    while (hover_timer) g_main_context_iteration(NULL, TRUE);
+    g_assert(!gtk_revealer_get_reveal_child(GTK_REVEALER(drawer)));
+    toggle_hide(NULL, NULL);
+    g_assert(gtk_widget_get_parent(rail) == split);
+    g_assert(!gtk_widget_get_visible(title));
+    gtk_button_clicked(GTK_BUTTON(fold));
+    g_assert(gtk_widget_get_visible(title));
+    g_assert_cmpint(gtk_paned_get_position(GTK_PANED(split)), ==, 247);
+    gtk_widget_destroy(items->data);
+    g_list_free(items);
     if (!priv && !g_getenv("CHECK_RESTORE")) {
         g_autoptr(GString) scope = g_string_new(NULL);
         g_assert(ext_import(g_getenv("FIXTURE"), "fixture", scope));

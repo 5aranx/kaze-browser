@@ -25,7 +25,7 @@
 <h1>Browse <em>lightly.</em></h1>
 <p>A lightweight, open-source browser for Linux.</p>
 <a class="cta" download href="Kaze-x86_64.tar.gz"><img src="linux.svg" width="23" height="23" alt="">Download for Linux</a>
-<div class="meta">x86_64 <b>·</b> 190 KB <b>·</b> Free preview</div>
+<div class="meta">x86_64 <b>·</b> 1.2 MB <b>·</b> v0.2.0</div>
 </div>
 </div>
 <main>
@@ -33,9 +33,9 @@
 <div class="sectionhead"><span>Features <i lang="ja">機能</i></span><h2>Room for the page.</h2></div>
 <div class="showcase">
 <div class="choices">
-<details open name="feature"><summary>Vertical tabs</summary><p>Pin the pages you use most. Kaze remembers your tabs when you quit and loads them as you select them.</p></details>
+<details open name="feature"><summary>Vertical tabs</summary><p>Drag to resize the sidebar or press Ctrl + S to collapse it. Ctrl + Alt + S hides both bars until you hover at the left or top edge.</p></details>
 <details name="feature"><summary>Memory saver</summary><p>Keep background tabs live, or unload them to free memory. Save your work first. Unloaded pages reopen from their URLs.</p></details>
-<details name="feature"><summary>Ad blocking</summary><p>WebKit filters requests to 53 third-party ad and tracking domains. Turn blocking off in the menu if a page needs it.</p></details>
+<details name="feature"><summary>Ad blocking</summary><p>WebKit applies 1,330 additional third-party rules from EasyList, converted with Brave’s adblock-rust. <a href="https://github.com/5aranx/kaze-browser/blob/main/Linux/lite/BLOCKING.md">How filtering works</a></p></details>
 <details name="feature"><summary>Private windows</summary><p>Start a separate session with Ctrl + Shift + N. Its history, cookies and tabs disappear when you close the window. Downloads stay on disk.</p></details>
 </div>
 <div class="demo" aria-label="Illustration of Kaze’s browser features">
@@ -57,6 +57,7 @@ cd Kaze
 <section id="faq">
 <div class="sectionhead"><span>FAQ <i lang="ja">よくある質問</i></span><h2>Good to know.</h2></div>
 <div class="questions">
+<details><summary>How do I open a new tab?</summary><p>Press Ctrl + T or click + to open the centered launcher. Enter a URL or search term, press Escape to cancel, or press Enter with an empty field to open the Mount Fuji home page.</p></details>
 <details><summary>How is the download so small?</summary><p>Kaze uses the WebKitGTK engine installed on your system. The archive includes the browser executable, source and a sample extension. Shared system libraries are separate.</p></details>
 <details><summary>Will it work on my distribution?</summary><p>This preview targets Arch Linux on x86_64. If your distribution uses an older glibc, you may need a local build. The <a href="Kaze-source.tar.gz" download>source archive</a> includes a README and build script.</p></details>
 <details><summary>Can I install extensions?</summary><p>Use Extensions in the menu to load a trusted local folder with Manifest V2 or V3 content scripts and CSS. Chrome Web Store installs and background workers are unsupported. Extensions stay off in private windows.</p></details>

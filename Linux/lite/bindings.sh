@@ -2,5 +2,8 @@
 # Only the GTK shell is linked at startup. Resolve WebKit on the first page.
 set -eu
 printf '#define WEBKIT_SYMBOLS(X) '
-grep -hoE 'wk\.[a-z_0-9]+' ui.c *.h | cut -c4- | grep -vx name | sort -u | awk '{printf " X(%s)", $1} END {print ""}'
+grep -hoE 'wk\.[a-z_0-9]+' ui.c test_ui.c *.h | cut -c4- | grep -vx name | sort -u | awk '{printf " X(%s)", $1} END {print ""}'
 xxd -i kaze.svg
+xxd -i home.webp
+xxd -i -n domains_json_gz "${KAZE_TEST_RULES:-domains.json.gz}"
+printf '#define FILTER_KEY "kaze-%s"\n' "$(sha256sum domains.json.gz filters.h | sha256sum | cut -c1-16)"

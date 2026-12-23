@@ -64,7 +64,32 @@ static void set_filter(WebKitWebView *w) {
 }
 static void filter_ready(GObject *store, GAsyncResult *result, gpointer data) {
     g_autoptr(GError) err = NULL;
-    filter = wk.user_content_filter_store_save_finish((WebKitUserContentFilterStore *)store,result,&err);
+    WebKitUserContentFilterStore *cache = (WebKitUserContentFilterStore *)store;
+    if (!data) {
+        filter = wk.user_content_filter_store_load_finish(cache,result,NULL);
+        if (!filter) {
+            g_autoptr(GZlibDecompressor) gzip = g_zlib_decompressor_new(G_ZLIB_COMPRESSOR_FORMAT_GZIP);
+            g_autoptr(GInputStream) src = g_memory_input_stream_new_from_data(domains_json_gz, domains_json_gz_len, NULL);
+            g_autoptr(GInputStream) decoded = g_converter_input_stream_new(src, G_CONVERTER(gzip));
+            g_autoptr(GOutputStream) out = g_memory_output_stream_new_resizable();
+            g_output_stream_write_all(out, rules, sizeof rules-2, NULL, NULL, NULL);
+            g_output_stream_write_all(out, ",", 1, NULL, NULL, NULL);
+            char bracket;
+            g_input_stream_read(decoded, &bracket, 1, NULL, NULL);
+            g_output_stream_splice(out, decoded, G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET, NULL, NULL);
+            g_autoptr(GBytes) all = g_memory_output_stream_steal_as_bytes(G_MEMORY_OUTPUT_STREAM(out));
+            wk.user_content_filter_store_save(cache,FILTER_KEY,all,NULL,filter_ready,GINT_TO_POINTER(1));
+            return;
+        }
+    } else {
+        filter = wk.user_content_filter_store_save_finish(cache,result,&err);
+        if (!filter && GPOINTER_TO_INT(data)==1) {
+            g_warning("Extended blocking unavailable: %s",err->message);
+            g_autoptr(GBytes) base = g_bytes_new_static(rules,sizeof rules-1);
+            wk.user_content_filter_store_save(cache,"base",base,NULL,filter_ready,GINT_TO_POINTER(2));
+            return;
+        }
+    }
     preparing=FALSE;
     if (!filter) {
         failed=TRUE;
@@ -84,7 +109,6 @@ static void prepare_filter(void) {
     preparing=TRUE;
     g_autofree char *dir=g_build_filename(g_get_user_cache_dir(),"SearchLite","filters",NULL);
     WebKitUserContentFilterStore *store=wk.user_content_filter_store_new(dir);
-    g_autoptr(GBytes) bytes=g_bytes_new_static(rules,sizeof rules-1);
-    wk.user_content_filter_store_save(store,"kaze",bytes,NULL,filter_ready,NULL);
+    wk.user_content_filter_store_load(store,FILTER_KEY,NULL,filter_ready,NULL);
     g_object_unref(store);
 }
