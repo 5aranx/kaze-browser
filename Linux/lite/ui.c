@@ -128,7 +128,7 @@ static void apply_palette(void) {
         "button.current:hover {box-shadow:none;}"
         "menu {padding:8px;border-radius:20px;border:1px solid @fg;} menuitem {padding:9px 14px;}"
         "#kaze-top {padding:6px 10px;}"
-        "#kaze-top button {padding:4px 6px;min-height:22px;min-width:20px;}"
+        "#kaze-top button {padding:3px;min-height:26px;min-width:26px;border-radius:50%;}"
         "#kaze-address {border:1px solid @fg;border-radius:17px;padding:0 4px;}"
         "#kaze-address entry {min-height:30px;padding:0 9px;border:0;box-shadow:none;}"
         "#kaze-tabs button {padding:5px 9px;min-height:24px;min-width:24px;border-radius:17px;}"
