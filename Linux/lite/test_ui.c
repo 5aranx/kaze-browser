@@ -20,6 +20,106 @@ static gboolean drive(gpointer unused) {
         last = stage;
     }
     const char *title = view ? wk.web_view_get_title(view) : NULL;
+    if(g_getenv("CHECK_SPACES")){
+        static WebKitWebContext *original;
+        switch(stage){
+        case 0:
+            if(g_strcmp0(title,"clean"))return TRUE;
+            original=context;
+            g_ptr_array_add(spaces,g_strdup("◇ Research"));
+            gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(space_picker),"◇ Research");
+            wanted_space=3;
+            send_event(52);break;
+        case 1:
+            g_assert(active_space==3 && !view);
+            open_url(g_getenv("CHECK_SPACES"));break;
+        case 2:
+            if(g_strcmp0(title,"clean"))return TRUE;
+            g_assert(context!=original && wk.web_context_is_ephemeral(context));
+            source_index=current;folder_input=g_strdup("Custom");
+            send_event(49);break;
+        case 3:{
+            g_autofree char *alias=tab_value(current,"alias");
+            g_assert_cmpstr(alias,==,"Custom");
+            organize(NULL,GINT_TO_POINTER(55));
+            g_assert(wk.web_view_get_is_muted(view));
+            send_event(47);break;
+        }
+        case 4:
+            if(g_strcmp0(title,"same"))return TRUE;
+            g_assert(recorded==4);
+            feather=TRUE;sleep_idle(NULL);
+            g_assert(!views->pdata[0]);
+            send_event(30);break;
+        case 5:
+            if(g_strcmp0(title,"same"))return TRUE;
+            g_assert(context==original && current==0);
+            GdkEventKey floating={.state=GDK_CONTROL_MASK|GDK_SHIFT_MASK,.keyval=GDK_KEY_l};
+            key(window,&floating,NULL);
+            g_assert(editing_address && gtk_widget_get_visible(launcher));
+            close_launcher();
+            show_commands();
+            gtk_entry_set_text(GTK_ENTRY(launch_field),"reader");
+            g_assert(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(gtk_list_box_get_selected_row(results)),"command"))==26);
+            close_launcher();
+            reader(); reader();
+            dual_toolbar=TRUE;
+            apply_layout();
+            g_assert(gtk_widget_get_visible(second_bar));
+            g_timeout_add(100,close_dialog,NULL);task_manager();
+            g_timeout_add(100,close_dialog,NULL);customize();
+            g_print("Container cookies, storage, rename, mute, duplicate, Feather and task manager OK\n");
+            source_index=0;
+            send_event(42);break;
+        case 6:{
+            g_autofree char *saved=tab_value(0,"original");
+            g_assert_cmpstr(saved,==,g_getenv("CHECK_SPACES"));
+            peek_link(saved);
+            break;
+        }
+        case 7:
+            if(!preview || g_strcmp0(wk.web_view_get_title(preview),"same"))return TRUE;
+            finish_peek(NULL,GINT_TO_POINTER(54));
+            break;
+        case 8:
+            g_assert(companion && !preview && recorded==5);
+            end_pair();
+            send_event(51);
+            break;
+        case 9:{
+            g_autofree char *site=folder_path(current);
+            g_assert(site && g_str_has_prefix(site,"127.0.0.1"));
+            source_index=current;g_free(folder_input);folder_input=g_strdup("Docs");
+            send_event(50);break;
+        }
+        case 10:{
+            g_autofree char *folder=folder_path(current);
+            g_assert_cmpstr(folder,==,"Docs");
+            g_print("Floating address, Kaze Command, original pin, split from Peek and group rename OK\n");
+            send_event(0);return FALSE;
+        }
+        }
+        stage++;
+        return TRUE;
+    }
+    if (g_getenv("CHECK_PRIVACY")) {
+        g_assert(private_mode && !session_path && !ext_db);
+        g_assert(ghost == !!g_getenv("EXPECT_GHOST"));
+        if (g_strcmp0(title,"declined")) return TRUE;
+        g_assert(wk.web_context_is_ephemeral(context));
+        g_assert_cmpuint(stripped,==,2);
+        g_assert(!insecure("http://[::1]:8080/"));
+        g_assert(insecure("http://example.org/") == ghost);
+        g_autofree char *safe = protect_url("http://example.org/?a=%20&utm_source=x#part");
+        g_assert_cmpstr(safe,==,ghost ? "https://example.org/?a=%20#part" : "http://example.org/?a=%20#part");
+        const char *signed_url = "https://example.org/?utm_source=a&X-Amz-Signature=abc";
+        g_autofree char *same = protect_url(signed_url);
+        g_assert_cmpstr(same,==,signed_url);
+        if (ghost) g_assert(!wk.settings_get_enable_webgl(wk.web_view_get_settings(view)));
+        g_print("%s privacy OK\n",mode_name());
+        send_event(0);
+        return FALSE;
+    }
     if (private_mode) {
         g_assert(gtk_widget_get_visible(home) && landscape);
         if (g_getenv("KAZE_PREVIEW")) {
@@ -42,7 +142,12 @@ static gboolean drive(gpointer unused) {
         return FALSE;
     }
     if (g_getenv("CHECK_RESTORE")) {
-        g_assert(recorded == 2 && current == 1 && !views->pdata[0] && ui_restore(0));
+        g_assert(recorded == 3 && current == 1 && !views->pdata[0] && ui_restore(0));
+        g_assert(ui_restore(0)==2 && essentials && right_rail);
+        g_autofree char *path=folder_path(1);
+        g_assert_cmpstr(path,==,"Research/Linux");
+        g_assert(ui_restore(-5)==1 && sleep_minutes==5 && reduce_motion && live_limit==1);
+        g_assert(g_hash_table_contains(allowed,"127.0.0.1"));
         g_assert_cmpint(gtk_tree_model_iter_n_children(GTK_TREE_MODEL(library), NULL), >, 0);
         g_print("Session and library restoration OK\n");
         send_event(0);
@@ -56,6 +161,8 @@ static gboolean drive(gpointer unused) {
         g_assert(!gtk_widget_get_visible(home));
         g_assert_cmpstr(wk.user_content_filter_get_identifier(filter), ==, FILTER_KEY);
         first = view;
+        g_timeout_add(120,close_dialog,NULL);
+        show_settings();
         bookmark_toggle();
         g_assert(library_marked());
         g_timeout_add(100, close_dialog, NULL);
@@ -154,10 +261,93 @@ static gboolean drive(gpointer unused) {
     }
     case 7:
         g_assert(current == 2 && view && view != first);
-        send_event(3);
+        if(wk.web_view_is_loading(view)) return TRUE;
+        toggle_pair();
         break;
     case 8:
+        g_assert(companion && view==first && gtk_widget_get_visible(GTK_WIDGET(companion)));
+        g_assert(wk.web_view_get_favicon(first));
+        g_assert(gtk_widget_get_visible(side_page));
+        gtk_paned_set_position(GTK_PANED(panes),310);
+        g_assert_cmpint(gtk_paned_get_position(GTK_PANED(panes)),==,310);
+        g_assert(gtk_orientable_get_orientation(GTK_ORIENTABLE(page))==GTK_ORIENTATION_HORIZONTAL);
+        sleep_minutes=5;
+        g_object_set_data(G_OBJECT(companion),"idle",GSIZE_TO_POINTER(1));
+        sleep_idle(NULL);
+        g_assert(companion);
+        live_limit=1;
+        sleep_minutes=0;
+        sleep_idle(NULL);
+        g_assert(companion);
+        toggle_pair();
+        sleep_idle(NULL);
+        g_assert(!views->pdata[2] && view==first);
+        sleep_minutes=5;
+        schedule_sleep();
+        g_assert(sleep_timer);
+        send_event(102);
+        break;
+    case 9:
+        g_assert(current==2 && view);
+        send_event(3);
+        break;
+    case 10:
         g_assert(current == 1);
+        gtk_combo_box_set_active(GTK_COMBO_BOX(space_picker),1);
+        break;
+    case 11:
+        g_assert(current==2 && recorded==3 && ui_restore(-5)==1);
+        g_assert(!view && !companion);
+        send_event(30);
+        break;
+    case 12:
+        g_assert(current==1 && gtk_combo_box_get_active(GTK_COMBO_BOX(space_picker))==0);
+        right_rail=TRUE;
+        position_rail();
+        g_assert(gtk_widget_get_direction(split)==GTK_TEXT_DIR_RTL);
+        reduce_motion=TRUE;
+        g_hash_table_add(allowed,g_strdup("127.0.0.1"));
+        set_filter(first);
+        g_assert(!g_object_get_data(G_OBJECT(first),"blocking"));
+        wk.web_view_reload(first);
+        break;
+    case 13:
+        if(g_strcmp0(wk.web_view_get_title(first),"injected:visible")) return TRUE;
+        source_index=0;
+        send_event(40);
+        break;
+    case 14:
+        g_assert(essentials && ui_restore(0)==2);
+        source_index=1;
+        folder_input=g_strdup("Research/Linux");
+        send_event(41);
+        break;
+    case 15:
+        g_assert(branches && g_hash_table_size(branches)==2);
+        source_index=1;
+        dest_index=0;
+        send_event(43);
+        break;
+    case 16:
+        g_assert(current==0 && views->pdata[1]==first);
+        source_index=0;
+        dest_index=1;
+        send_event(43);
+        break;
+    case 17:
+        g_assert(current==1 && views->pdata[0]==first);
+        g_assert(ui_restore(1)==2);
+        source_index=1;
+        send_event(41);
+        break;
+    case 18:
+        g_assert(ui_restore(1)==0);
+        peek_link((gpointer)wk.web_view_get_uri(first));
+        g_assert(preview && gtk_widget_get_visible(peek_card));
+        finish_peek(NULL,NULL);
+        g_assert(!preview && views->pdata[0]==first);
+        g_print("Peek, Essentials, folders, tab reorder OK\n");
+        g_print("Split, sleep, wake, workspaces and site exception OK\n");
         g_print("Ad filter, extension, bookmark, history, live tabs, pinning, close OK\n");
         send_event(0);
         return FALSE;
@@ -165,9 +355,33 @@ static gboolean drive(gpointer unused) {
     stage++;
     return TRUE;
 }
+static void check_toolbar_frames(GdkFrameClock *clock,gpointer data) {
+    guint *frames=data;
+    if(!gtk_widget_get_mapped(content_frame))return;
+    if(curve==0)return;
+    int offset=exposed_top();
+    for(int i=0;i<2;i++){
+        int x,y;
+        g_assert(gtk_widget_translate_coordinates(corners[i],content_frame,0,0,&x,&y));
+        g_assert_cmpint(y,==,0);
+        cairo_surface_t *sample=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,curve,offset+curve+1);
+        cairo_t *cr=cairo_create(sample);
+        paint_corner(corners[i],cr,GINT_TO_POINTER(i));
+        cairo_destroy(cr);
+        cairo_surface_flush(sample);
+        guint32 *pixels=(guint32 *)cairo_image_surface_get_data(sample);
+        int column=i?curve-1:0;
+        g_assert_cmpuint(pixels[offset*curve+column]>>24,==,255);
+        if(offset)g_assert_cmpuint(pixels[(offset-1)*curve+column]>>24,==,0);
+        g_assert_cmpuint(pixels[(offset+curve)*curve+column]>>24,==,0);
+        cairo_surface_destroy(sample);
+        g_assert_cmpint(x,==,i?gtk_widget_get_allocated_width(content_frame)-gtk_widget_get_allocated_width(corners[i]):0);
+    }
+    (*frames)++;
+}
 void ui_start(int priv) {
     start_browser(priv);
-    if (priv && g_getenv("KAZE_PREVIEW")) {
+    if (private_mode && g_getenv("KAZE_PREVIEW")) {
         gtk_window_resize(GTK_WINDOW(window),1100,720);
         light=g_getenv("KAZE_LIGHT")!=NULL;
         apply_palette();
@@ -177,7 +391,7 @@ void ui_start(int priv) {
     gtk_button_clicked(GTK_BUTTON(fold));
     while (slide_tick) g_main_context_iteration(NULL,TRUE);
     g_assert(compact);
-    ui_row(0, (const unsigned char *)"Test", 4, 1);
+    ui_row(4097, (const unsigned char *)"Test", 4, 1);
     gtk_widget_show_all(rows);
     GList *items = gtk_container_get_children(GTK_CONTAINER(rows));
     GtkWidget *title = g_object_get_data(items->data, "title");
@@ -196,12 +410,24 @@ void ui_start(int priv) {
     g_signal_handlers_block_by_func(top_edge,top_crossing,NULL);
     g_signal_handlers_block_by_func(top_panel,top_crossing,NULL);
     gtk_window_set_focus(GTK_WINDOW(window), NULL);
+    guint frames=0;
+    GdkFrameClock *clock=gtk_widget_get_frame_clock(window);
+    gulong check=g_signal_connect(clock,"after-paint",G_CALLBACK(check_toolbar_frames),&frames);
     top_crossing(top_edge, &enter, NULL);
     while (top_timer) g_main_context_iteration(NULL, TRUE);
     g_assert(gtk_revealer_get_reveal_child(GTK_REVEALER(top_slide)));
+    while(!gtk_revealer_get_child_revealed(GTK_REVEALER(top_slide)))g_main_context_iteration(NULL,TRUE);
+    // With Reduce motion, reveal state changes before GTK allocates the toolbar.
+    guint prior=frames;
+    gtk_widget_queue_resize(top_slide);
+    gtk_widget_queue_draw(window);
+    while(frames==prior)g_main_context_iteration(NULL,TRUE);
+    g_assert_cmpint(exposed_top(),>,0);
     gtk_popover_popup(GTK_POPOVER(menu_popup));
     g_assert(gtk_widget_get_visible(menu_popup));
     gtk_popover_popdown(GTK_POPOVER(menu_popup));
+    while(gtk_widget_get_visible(menu_popup)) g_main_context_iteration(NULL,TRUE);
+    gtk_window_set_focus(GTK_WINDOW(window),NULL);
     top_crossing(top_panel, &leave, NULL);
     while (top_timer) g_main_context_iteration(NULL, TRUE);
     g_assert(!gtk_revealer_get_reveal_child(GTK_REVEALER(top_slide)));
@@ -212,12 +438,39 @@ void ui_start(int priv) {
     gtk_window_set_focus(GTK_WINDOW(window), NULL);
     while (top_timer) g_main_context_iteration(NULL, TRUE);
     g_assert(!gtk_revealer_get_reveal_child(GTK_REVEALER(top_slide)));
-    crossing(edge, &enter, NULL);
-    while (hover_timer) g_main_context_iteration(NULL, TRUE);
-    g_assert(gtk_revealer_get_reveal_child(GTK_REVEALER(drawer)));
-    crossing(panel, &leave, NULL);
-    while (hover_timer) g_main_context_iteration(NULL, TRUE);
-    g_assert(!gtk_revealer_get_reveal_child(GTK_REVEALER(drawer)));
+    while(gtk_revealer_get_child_revealed(GTK_REVEALER(top_slide)))g_main_context_iteration(NULL,TRUE);
+    g_assert_cmpint(exposed_top(),==,0);
+    g_signal_handler_disconnect(clock,check);
+    g_print("Checked toolbar corners across %u frames\n",frames);
+    gboolean original_side=right_rail;
+    for(int side=0;side<2;side++){
+        right_rail=side;
+        position_rail();
+        crossing(edge,&enter,NULL);
+        g_assert(hover_timer && !drawer_open);
+        crossing(edge,&leave,NULL);
+        g_assert(!hover_timer && !drawer_open);
+        gint64 start=g_get_monotonic_time();
+        crossing(edge,&enter,NULL);
+        while(hover_timer || drawer_tick)g_main_context_iteration(NULL,TRUE);
+        g_assert(g_get_monotonic_time()-start>=EDGE_DWELL_MS*1000-2000);
+        g_assert(drawer_open && drawer_fraction==1 && gtk_widget_get_visible(panel));
+        GdkRectangle rect;
+        GtkWidget *overlay=gtk_widget_get_parent(panel);
+        place_drawer(GTK_OVERLAY(overlay),panel,&rect,NULL);
+        g_assert_cmpint(rect.x,==,side?gtk_widget_get_allocated_width(overlay)-rect.width:0);
+        for(int i=0;i<2;i++)g_assert_cmpint(gtk_widget_get_margin_top(corners[i]),==,0);
+        crossing(panel,&leave,NULL);
+        g_assert(hover_timer && drawer_open);
+        crossing(panel,&enter,NULL);
+        g_assert(!hover_timer && drawer_open);
+        crossing(panel,&leave,NULL);
+        while(hover_timer || drawer_tick)g_main_context_iteration(NULL,TRUE);
+        g_assert(!drawer_open && !gtk_widget_get_visible(panel));
+    }
+    right_rail=original_side;
+    position_rail();
+    g_print("Fixed corners and both sidebar edges OK\n");
     g_signal_handlers_unblock_by_func(edge,crossing,NULL);
     g_signal_handlers_unblock_by_func(panel,crossing,NULL);
     g_signal_handlers_unblock_by_func(top_edge,top_crossing,NULL);
@@ -231,7 +484,7 @@ void ui_start(int priv) {
     g_assert_cmpint(gtk_paned_get_position(GTK_PANED(split)), ==, 247);
     gtk_widget_destroy(items->data);
     g_list_free(items);
-    if (!priv && !g_getenv("CHECK_RESTORE")) {
+    if (!private_mode && !g_getenv("CHECK_RESTORE")) {
         g_autoptr(GString) scope = g_string_new(NULL);
         g_assert(ext_import(g_getenv("FIXTURE"), "fixture", scope));
     }

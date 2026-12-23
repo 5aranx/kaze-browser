@@ -57,10 +57,20 @@ static const char rules[] = "["
 "]";
 static WebKitUserContentFilter *filter;
 static gboolean preparing, failed;
+static char *site_host(WebKitWebView *w) {
+    const char *uri=w ? wk.web_view_get_uri(w) : NULL;
+    if(!uri) return NULL;
+    g_autoptr(GUri) parsed=g_uri_parse(uri,G_URI_FLAGS_ENCODED,NULL);
+    return parsed && g_uri_get_host(parsed) ? g_ascii_strdown(g_uri_get_host(parsed),-1) : NULL;
+}
 static void set_filter(WebKitWebView *w) {
+    g_autofree char *host=site_host(w);
+    gboolean block=filter && shield && !(host && g_hash_table_contains(allowed,host));
+    if(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"blocking"))==block) return;
+    g_object_set_data(G_OBJECT(w),"blocking",GINT_TO_POINTER(block));
     WebKitUserContentManager *m = wk.web_view_get_user_content_manager(w);
     wk.user_content_manager_remove_all_filters(m);
-    if (filter && shield) wk.user_content_manager_add_filter(m,filter);
+    if (block) wk.user_content_manager_add_filter(m,filter);
 }
 static void filter_ready(GObject *store, GAsyncResult *result, gpointer data) {
     g_autoptr(GError) err = NULL;

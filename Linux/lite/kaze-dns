@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run only this browser process tree with a custom IPv4 resolver.
+set -euo pipefail
+resolver=${1:-}
+if ! [[ $resolver =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    echo 'Usage: ./kaze-dns IPv4-address [Kaze options]' >&2
+    exit 2
+fi
+IFS=. read -r -a octets <<<"$resolver"
+for octet in "${octets[@]}"; do
+    if (( 10#$octet > 255 )) || [[ $octet == 0?* ]]; then
+        echo 'Invalid resolver address' >&2
+        exit 2
+    fi
+done
+shift
+dir=$(dirname "$(realpath "$0")")
+dns=$(realpath -e /etc/resolv.conf)
+nss=$(realpath -e /etc/nsswitch.conf)
+[[ -f $dns && -f $nss ]]
+hosts=$(awk '/^hosts[[:space:]]*:/ {print "hosts: files dns"; next} {print}' "$nss")
+conf=$(mktemp -d)
+trap 'rm -f "$conf/dns" "$conf/nss"; rmdir "$conf"' EXIT
+printf 'nameserver %s\n' "$resolver" > "$conf/dns"
+printf '%s\n' "$hosts" > "$conf/nss"
+bwrap --bind / / --dev-bind /dev /dev --ro-bind "$conf/dns" "$dns" --ro-bind "$conf/nss" "$nss" \
+    -- "$dir/kaze" "$@"

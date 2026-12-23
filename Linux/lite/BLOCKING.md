@@ -9,7 +9,7 @@ To refresh the snapshot from this directory with Cargo and ripgrep installed, ru
 ```bash
 set -o pipefail
 curl -fsSL https://raw.githubusercontent.com/easylist/easylist/master/easylist/easylist_adservers.txt |
-  rg 'ads|advert|banner|click|promo|track|pixel|affiliat|popunder|adserver' |
+  rg 'ads|advert|banner|click|promo|track|pixel|affiliat|popunder|adserver|adtech|adnetwork|admarket|admedia|adserv|adzone|adexchange|adtraffic|adpush|adview|adblock|adroll|admanager|adlink|rtb|popads|admonet|adunit|adpartner|adware|bidding|adspace|adcast|smartad|adbox|adfeed|adclick' |
   cargo run --locked --manifest-path blockgen/Cargo.toml |
   gzip -n -9 > domains.new.gz
 ```

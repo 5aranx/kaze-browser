@@ -3,7 +3,7 @@
 set -eu
 printf '#define WEBKIT_SYMBOLS(X) '
 grep -hoE 'wk\.[a-z_0-9]+' ui.c test_ui.c *.h | cut -c4- | grep -vx name | sort -u | awk '{printf " X(%s)", $1} END {print ""}'
-xxd -i kaze.svg
+xxd -i kaze-icon.png
 xxd -i home.webp
 xxd -i -n domains_json_gz "${KAZE_TEST_RULES:-domains.json.gz}"
 printf '#define FILTER_KEY "kaze-%s"\n' "$(sha256sum domains.json.gz filters.h | sha256sum | cut -c1-16)"

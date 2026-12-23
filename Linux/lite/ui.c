@@ -1,4 +1,5 @@
 #include <dlfcn.h>
+#include <math.h>
 #include <webkit2/webkit2.h>
 
 // Resolve the system engine on first navigation. GTK is sufficient for an empty window.
@@ -41,6 +42,8 @@ static void open_url(const char *url) {
 #include "library.h"
 #include "session.h"
 #include "filters.h"
+#include "privacy.h"
+#include "sidebar.h"
 static GtkWidget *star, *findbar, *query;
 static void refresh_scripts(void) {
     for (guint i = 0; i < views->len; i++) {
@@ -50,6 +53,8 @@ static void refresh_scripts(void) {
         WebKitUserContentManager *m = wk.web_view_get_user_content_manager(w);
         wk.user_content_manager_remove_all_scripts(m);
         wk.user_content_manager_remove_all_style_sheets(m);
+        media_script(m);
+        privacy_script(m);
         extensions_apply(m);
     }
 }
@@ -59,8 +64,16 @@ static void refresh_star(void) {
         view && library_marked() ? "starred-symbolic" : "non-starred-symbolic", GTK_ICON_SIZE_MENU);
 }
 static void loaded(WebKitWebView *w, WebKitLoadEvent stage, gpointer unused) {
-    if (stage == WEBKIT_LOAD_FINISHED)
+    if(stage==WEBKIT_LOAD_COMMITTED)g_object_set_data(G_OBJECT(w),"media",NULL);
+    if(stage==WEBKIT_LOAD_STARTED || stage==WEBKIT_LOAD_REDIRECTED) set_filter(w);
+    if (stage == WEBKIT_LOAD_FINISHED) {
         library_visit(w);
+        static gboolean warmed;
+        if(!warmed) {
+            warmed=TRUE;
+            g_timeout_add_seconds(1,release_unused_memory,NULL);
+        }
+    }
     if (w == view) {
         refresh_star();
         send_event(4);
@@ -102,7 +115,7 @@ static void apply_palette(void) {
     g_autofree char *css=g_strconcat(light ?
         "@define-color bg #F6F4EE; @define-color fg #000000;" :
         "@define-color bg #000000; @define-color fg #F6F4EE;",
-        "window,dialog,menu,popover,treeview,list,viewport,toolbar,headerbar,#kaze-tabs,#kaze-top,drawingarea "
+        "window,dialog,menu,popover,treeview,list,viewport,toolbar,headerbar,#kaze-tabs,#kaze-top,#kaze-toolbar,drawingarea "
         "{background:@bg;color:@fg;box-shadow:none;}"
         "label,image {color:inherit;text-shadow:none;-gtk-icon-shadow:none;}"
         "button,entry,menuitem,row {background:@bg;color:@fg;border:0;box-shadow:none;text-shadow:none;"
@@ -114,13 +127,13 @@ static void apply_palette(void) {
         "button:hover,row:hover {box-shadow:inset 0 0 0 1px @fg;}"
         "button.current:hover {box-shadow:none;}"
         "menu {padding:8px;border-radius:20px;border:1px solid @fg;} menuitem {padding:9px 14px;}"
-        "#kaze-top {padding:10px 12px;}"
-        "#kaze-top button {padding:7px;min-height:24px;min-width:24px;}"
-        "#kaze-address {border:1px solid @fg;border-radius:24px;padding:2px 5px;}"
-        "#kaze-address entry {padding:0 12px;border:0;box-shadow:none;}"
-        "#kaze-tabs button {padding:9px;min-height:26px;min-width:24px;border-radius:23px;}"
-        "#kaze-tabs .tile {font-weight:bold;border:1px solid currentColor;border-radius:16px;}"
-        "#kaze-tabs #new-tab {border:1px solid @fg;padding:8px;}"
+        "#kaze-top {padding:6px 10px;}"
+        "#kaze-top button {padding:4px 6px;min-height:22px;min-width:20px;}"
+        "#kaze-address {border:1px solid @fg;border-radius:17px;padding:0 4px;}"
+        "#kaze-address entry {min-height:30px;padding:0 9px;border:0;box-shadow:none;}"
+        "#kaze-tabs button {padding:5px 9px;min-height:24px;min-width:24px;border-radius:17px;}"
+        "#kaze-tabs .tile {font-weight:bold;border:0;box-shadow:none;}"
+        "#kaze-tabs #new-tab {border:1px solid @fg;padding:4px 8px;}"
         "#kaze-tabs viewport,#kaze-tabs scrolledwindow {background:transparent;}"
         "#kaze-tabs.floating {border-radius:24px;padding:6px 0 16px;border:1px solid @fg;}"
         "#kaze-menu {background:@bg;border:1px solid @fg;border-radius:24px;padding:8px;box-shadow:none;}"
@@ -144,9 +157,52 @@ static void apply_palette(void) {
     if (!gtk_css_provider_load_from_data(provider,css,-1,&error)) g_warning("%s",error->message);
     gtk_widget_queue_draw(window);
 }
+static GtkWidget *theme_item,*block_item,*space_picker,*split_item;
+static gboolean pair_next;
+static GtkWidget *panes,*side_page;
+static void transfer_page(GtkWidget *child,GtkWidget *parent) {
+    g_object_ref(child);
+    gtk_container_remove(GTK_CONTAINER(gtk_widget_get_parent(child)),child);
+    gtk_box_pack_start(GTK_BOX(parent),child,TRUE,TRUE,0);
+    gtk_widget_show(child);
+    g_object_unref(child);
+}
+static void open_pair(void) {
+    int width=gtk_widget_get_allocated_width(panes);
+    gtk_widget_show(side_page);
+    transfer_page(GTK_WIDGET(view),side_page);
+    gtk_paned_set_position(GTK_PANED(panes),width/2);
+}
+static void end_pair(void) {
+    pair_next=FALSE;
+    if(companion) {
+        GtkWidget *moved=gtk_widget_get_parent(GTK_WIDGET(companion))==side_page ?
+            GTK_WIDGET(companion) : GTK_WIDGET(view);
+        if (moved) transfer_page(moved,page);
+        gtk_widget_hide(side_page);
+        gtk_widget_hide(GTK_WIDGET(companion));
+        g_object_set_data(G_OBJECT(companion),"idle",GSIZE_TO_POINTER(g_get_monotonic_time()));
+        companion=NULL;
+    }
+    gtk_button_set_label(GTK_BUTTON(split_item),"Split with next tab");
+}
+void ui_command(int action);
+static void toggle_pair(void) {
+    if(companion) { end_pair(); if(saver) suspend_others(); }
+    else if(view) send_event(33);
+    else ui_command(34);
+}
+static void show_settings(void);
+static void advanced_action(int id);
+static void show_commands(void);
 static void action(GtkWidget *widget, gpointer data) {
     int n = GPOINTER_TO_INT(data);
     switch (n) {
+    case 22:case 23:case 24:case 25:case 26:case 27:case 28:case 29:case 35:
+        advanced_action(n);break;
+    case 36: show_commands();break;
+    case 19: show_settings(); break;
+    case 20: toggle_pair(); break;
     case 18:
         light=!light;
         apply_palette();
@@ -183,15 +239,8 @@ static void action(GtkWidget *widget, gpointer data) {
             find_text(NULL, NULL);
         }
         break;
-    case 9: {
-        char *argv[] = {"/proc/self/exe", "--private", NULL};
-        g_autofree char *exe = g_file_read_link(argv[0], NULL);
-        if (exe) {
-            argv[0] = exe;
-            g_spawn_async(NULL, argv, NULL, 0, NULL, NULL, NULL, NULL);
-        }
-        break;
-    }
+    case 9: launch_mode("--guest"); break;
+    case 21: privacy_panel(); break;
     case 10:
         if (view)
             wk.find_controller_search_next(wk.web_view_get_find_controller(view));
@@ -220,6 +269,7 @@ static void action(GtkWidget *widget, gpointer data) {
             }
             suspend_others();
         }
+        schedule_sleep();
         session_save();
         break;
     case 14:
@@ -250,6 +300,9 @@ static void menu_action(GtkWidget *item,gpointer id) {
 static void menu_item(GtkWidget *menu, const char *label, int id) {
     gboolean toggle=id==13 || id==14;
     GtkWidget *item = toggle ? gtk_toggle_button_new_with_label(label) : gtk_button_new_with_label(label);
+    if(id==18) theme_item=item;
+    if(id==14) block_item=item;
+    if(id==20) split_item=item;
     if (toggle)
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(item), id == 13 ? saver : shield);
     g_signal_connect(item, toggle ? "toggled" : "clicked", G_CALLBACK(menu_action),
@@ -264,9 +317,21 @@ static void add_menu(GtkWidget *bar) {
     menu_popup=gtk_popover_new(button);
     gtk_widget_set_name(menu_popup,"kaze-menu");
     GtkWidget *menu = gtk_box_new(GTK_ORIENTATION_VERTICAL,2);
-    gtk_container_add(GTK_CONTAINER(menu_popup),menu);
+    GtkWidget *menu_scroll=gtk_scrolled_window_new(NULL,NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(menu_scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(menu_scroll),410);
+    gtk_container_add(GTK_CONTAINER(menu_popup),menu_scroll);
+    gtk_container_add(GTK_CONTAINER(menu_scroll),menu);
+    gtk_widget_show_all(menu_scroll);
     menu_item(menu,light ? "Use AMOLED black" : "Use off-white",18);
-    menu_item(menu, "New private window    Ctrl+Shift+N", 9);
+    menu_item(menu,"Privacy and windows",21);
+    menu_item(menu,"Kaze Command    Ctrl+K",36);
+    menu_item(menu,"Customize Kaze",35);
+    menu_item(menu,"Task manager",22);
+    menu_item(menu,"New workspace",23);
+    menu_item(menu,"Settings    Ctrl+,",19);
+    menu_item(menu,"Split with next tab",20);
+    menu_item(menu, "New guest window    Ctrl+Shift+N", 9);
     menu_item(menu, "Pin / unpin tab", 6);
     menu_item(menu, "Reopen tab    Ctrl+Shift+T", 7);
     menu_item(menu, "Bookmarks    Ctrl+Shift+O", 2);
@@ -284,6 +349,7 @@ static void add_menu(GtkWidget *bar) {
 static void clicked(GtkWidget *w, gpointer data) { send_event(GPOINTER_TO_INT(data)); }
 static void quit(GtkWidget *w, gpointer data) { send_event(0); }
 static void changed(WebKitWebView *w, GParamSpec *p, gpointer data) {
+    if(p && !strcmp(p->name,"uri")) set_filter(w);
     if (w != view)
         return;
     const char *uri = wk.web_view_get_uri(w);
@@ -291,6 +357,10 @@ static void changed(WebKitWebView *w, GParamSpec *p, gpointer data) {
         gtk_entry_set_text(GTK_ENTRY(entry), uri);
     send_event(4);
 }
+static gboolean peek_link(gpointer data);
+static WebKitWebView *preview;
+static void finish_peek(GtkWidget *,gpointer);
+static gboolean close_preview_idle(gpointer data){if(preview){finish_peek(NULL,NULL);send_event(8);}return FALSE;}
 static gboolean policy(WebKitWebView *w, WebKitPolicyDecision *d, WebKitPolicyDecisionType kind,
                        gpointer data) {
     if (kind == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
@@ -305,6 +375,20 @@ static gboolean policy(WebKitWebView *w, WebKitPolicyDecision *d, WebKitPolicyDe
     WebKitNavigationAction *a =
         wk.navigation_policy_decision_get_navigation_action((WebKitNavigationPolicyDecision *)d);
     const char *url = wk.uri_request_get_uri(wk.navigation_action_get_request(a));
+    gboolean auto_peek=FALSE;
+    if(external_peek && w==view && ui_restore(current) && !wk.navigation_action_get_modifiers(a)){
+        g_autofree char *host=site_host(w);
+        g_autoptr(GUri) target=g_uri_parse(url,G_URI_FLAGS_ENCODED,NULL);
+        auto_peek=target && host && g_uri_get_host(target) && g_ascii_strcasecmp(host,g_uri_get_host(target));
+    }
+    if (w==view && !preview && wk.navigation_action_is_user_gesture(a) &&
+        wk.navigation_action_get_navigation_type(a)==WEBKIT_NAVIGATION_TYPE_LINK_CLICKED &&
+        (auto_peek || (wk.navigation_action_get_modifiers(a)&peek_mask)) &&
+        (g_str_has_prefix(url,"https://") || g_str_has_prefix(url,"http://"))) {
+        g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,peek_link,g_strdup(url),g_free);
+        wk.policy_decision_ignore(d);
+        return TRUE;
+    }
     gboolean new_tab = kind == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION ||
                        wk.navigation_action_get_mouse_button(a) == 2 ||
                        (wk.navigation_action_get_mouse_button(a) == 1 &&
@@ -313,7 +397,13 @@ static gboolean policy(WebKitWebView *w, WebKitPolicyDecision *d, WebKitPolicyDe
         (g_str_has_prefix(url, "https://") || g_str_has_prefix(url, "http://"))) {
         g_free(popup);
         popup = g_strdup(url);
-        send_event(8);
+        if(w==preview)g_idle_add(close_preview_idle,NULL);
+        else send_event(8);
+    }
+    if (insecure(url) && !new_tab) {
+        refused++;
+        wk.policy_decision_ignore(d);
+        return TRUE;
     }
     if (new_tab || !(g_str_has_prefix(url, "https://") || g_str_has_prefix(url, "http://") ||
                      g_str_equal(url, "about:blank"))) {
@@ -323,6 +413,7 @@ static gboolean policy(WebKitWebView *w, WebKitPolicyDecision *d, WebKitPolicyDe
     return FALSE;
 }
 static GtkWidget *top_slot, *toolbar, *top_slide, *top_edge, *top_panel;
+static GtkWidget *corners[4],*second_bar;
 static guint top_timer;
 static gboolean top_hover;
 static gboolean update_top(gpointer unused) {
@@ -341,7 +432,16 @@ static gboolean top_crossing(GtkWidget *widget, GdkEventCrossing *event, gpointe
     top_timer = g_timeout_add(top_hover ? 85 : 300, update_top, NULL);
     return FALSE;
 }
+// Equal-width control groups leave a centered slot even with asymmetric buttons.
+static gboolean place_address(GtkOverlay *slot,GtkWidget *child,GdkRectangle *rect,gpointer data) {
+    int available=gtk_widget_get_allocated_width(GTK_WIDGET(slot));
+    int target=MIN(640,gtk_widget_get_allocated_width(toolbar)/2);
+    int inset=MAX(0,(available-target)/2);
+    *rect=(GdkRectangle){inset,0,available-2*inset,gtk_widget_get_allocated_height(GTK_WIDGET(slot))};
+    return TRUE;
+}
 static void address_focus(GObject *obj, GParamSpec *spec, gpointer unused) {
+    gtk_entry_set_alignment(GTK_ENTRY(entry),gtk_widget_is_focus(entry)?0.0:0.5);
     if (!auto_hide || !top_slide) return;
     if (top_timer) g_source_remove(top_timer);
     top_timer = g_timeout_add(gtk_widget_is_focus(entry) ? 1 : 300, update_top, NULL);
@@ -369,24 +469,29 @@ static void navigate(GtkWidget *w, gpointer data) {
 static GtkWidget *shade, *launcher, *launch_field;
 static GtkListBox *results;
 static GtkWidget *result_scroll;
-static gboolean commands, filling;
+static gboolean commands, filling,editing_address;
 static char *typed;
 static void update_results(GtkEditable *field, gpointer unused);
 static GWeakRef previous_focus;
 static gboolean motion_enabled(void) {
+    if(reduce_motion) return FALSE;
     gboolean enabled=TRUE;
     g_object_get(gtk_widget_get_settings(window),"gtk-enable-animations",&enabled,NULL);
     return enabled;
 }
 static gint64 launch_start;
+static guint launch_tick;
 static gboolean fade_in(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
-    double t=CLAMP((gdk_frame_clock_get_frame_time(clock)-launch_start)/160000.,0.,1.);
+    double t=CLAMP((gdk_frame_clock_get_frame_time(clock)-launch_start)/(1850.*speed),0.,1.);
     double alpha=1-(1-t)*(1-t)*(1-t);
     gtk_widget_set_opacity(launcher,alpha);
     gtk_widget_set_opacity(shade,alpha);
-    return t<1 && gtk_widget_get_visible(launcher);
+    if(t>=1) launch_tick=0;
+    return t<1;
 }
 static void close_launcher(void) {
+    if(launch_tick) gtk_widget_remove_tick_callback(window,launch_tick);
+    launch_tick=0;
     gtk_widget_hide(launcher);
     gtk_widget_hide(shade);
     g_autoptr(GtkWidget) target = g_weak_ref_get(&previous_focus);
@@ -394,6 +499,7 @@ static void close_launcher(void) {
     gtk_entry_set_text(GTK_ENTRY(launch_field), "");
 }
 static void show_launcher(GtkWidget *button, gpointer unused) {
+    editing_address=FALSE;
     if (!gtk_widget_get_visible(launcher)) {
         commands = FALSE;
         g_weak_ref_set(&previous_focus, gtk_window_get_focus(GTK_WINDOW(window)));
@@ -403,11 +509,16 @@ static void show_launcher(GtkWidget *button, gpointer unused) {
         gboolean animate=motion_enabled();
         gtk_widget_set_opacity(launcher,animate ? 0 : 1);
         gtk_widget_set_opacity(shade,animate ? 0 : 1);
-        if (animate) gtk_widget_add_tick_callback(window,fade_in,NULL,NULL);
+        if (animate) launch_tick=gtk_widget_add_tick_callback(window,fade_in,NULL,NULL);
         update_results(GTK_EDITABLE(launch_field),NULL);
     }
     gtk_widget_grab_focus(launch_field);
     gtk_editable_select_region(GTK_EDITABLE(launch_field),0,-1);
+}
+static void show_commands(void){
+    show_launcher(NULL,NULL);
+    commands=TRUE;
+    update_results(GTK_EDITABLE(launch_field),NULL);
 }
 static gboolean cancel_launcher(GtkWidget *widget, GdkEventButton *e, gpointer unused) {
     close_launcher();
@@ -419,8 +530,12 @@ static void launch_tab(GtkEntry *field, gpointer unused) {
     int command = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(row),"command"));
     g_autofree char *text = g_strdup(g_object_get_data(G_OBJECT(row),"value"));
     close_launcher();
-    if (command) action(NULL,GINT_TO_POINTER(command));
-    else if (*g_strstrip(text)) open_url(text);
+    if(command>=100) send_event(command);
+    else if (command) action(NULL,GINT_TO_POINTER(command));
+    else if (editing_address && *g_strstrip(text)) {
+        gtk_entry_set_text(GTK_ENTRY(entry),text);
+        send_event(1);
+    } else if (*g_strstrip(text)) open_url(text);
     else send_event(2);
 }
 static void add_result(const char *icon,const char *title,const char *detail,const char *value,int command) {
@@ -454,11 +569,12 @@ static void update_results(GtkEditable *field,gpointer unused) {
     gtk_entry_set_icon_from_icon_name(GTK_ENTRY(field),GTK_ENTRY_ICON_PRIMARY,
         commands ? "utilities-terminal-symbolic" : "edit-find-symbolic");
     if (commands) {
-        const char *names[] = {"New blank tab","Bookmarks","History","Downloads","Extensions","Reopen closed tab"};
-        int ids[] = {0,2,3,4,5,7};
-        for (int i=0;i<6;i++) {
+        const char *names[] = {"New blank tab","Bookmarks","History","Downloads","Extensions","Reopen closed tab","Task manager","New workspace","Rename workspace","Ghost workspace","Reader mode","Wind mode","Feather mode","Settings","Privacy","Split view","Group tabs by site","Customize Kaze"};
+        int ids[] = {0,2,3,4,5,7,22,23,24,25,26,27,28,19,21,20,29,35};
+        int shown=0;
+        for (guint i=0;i<G_N_ELEMENTS(ids) && shown<6;i++) {
             g_autofree char *lower = g_utf8_casefold(names[i],-1);
-            if (strstr(lower,term)) add_result("go-next-symbolic",names[i],"Command","",ids[i]);
+            if (strstr(lower,term)) {add_result("go-next-symbolic",names[i],"Command","",ids[i]);shown++;}
         }
     } else {
         int n=0;
@@ -467,6 +583,14 @@ static void update_results(GtkEditable *field,gpointer unused) {
             add_result(url ? "web-browser-symbolic":"edit-find-symbolic",typed,
                        url ? "Visit" : "Search Google",typed,0);
             n++;
+        }
+        for(int i=0;*term && i<recorded && n<4;i++){
+            g_autofree char *url=tab_value(i,"url"),*title=tab_value(i,"title"),*alias=tab_value(i,"alias");
+            const char *name=alias?alias:title && *title?title:url;
+            if(!name)continue;
+            g_autofree char *text=g_strconcat(name," ",url?url:"",NULL);
+            g_autofree char *lower=g_utf8_casefold(text,-1);
+            if(strstr(lower,term)){add_result("go-next-symbolic",name,"Switch to tab","",100+i);n++;}
         }
         GtkTreeModel *model = GTK_TREE_MODEL(library);
         GtkTreeIter it;
@@ -553,6 +677,24 @@ static void toggle_tabs(GtkButton *, gpointer);
 static void toggle_hide(GtkButton *, gpointer);
 static gboolean key(GtkWidget *w, GdkEventKey *e, gpointer data) {
     guint k = gdk_keyval_to_lower(e->keyval);
+    if(preview){
+        if(k==GDK_KEY_Escape || (k==GDK_KEY_w && (e->state&GDK_CONTROL_MASK))){
+            finish_peek(NULL,NULL);
+            return TRUE;
+        }
+        return FALSE;
+    }
+    if(!gtk_widget_get_visible(launcher))for(int i=0;i<4;i++){
+        if(!accelerators[i] || !*accelerators[i])continue;
+        guint code; GdkModifierType mods;
+        gtk_accelerator_parse(accelerators[i],&code,&mods);
+        if(k==code && (e->state&gtk_accelerator_get_default_mod_mask())==mods){
+            if(i==0)show_launcher(NULL,NULL);
+            else if(i==1)toggle_pair();
+            else advanced_action(i==2?27:26);
+            return TRUE;
+        }
+    }
     if (gtk_widget_get_visible(launcher)) {
         if (k == GDK_KEY_Escape) { close_launcher(); return TRUE; }
         if (k == GDK_KEY_Up || k == GDK_KEY_Down) {
@@ -576,8 +718,13 @@ static gboolean key(GtkWidget *w, GdkEventKey *e, gpointer data) {
     }
     if (e->state & GDK_CONTROL_MASK) {
         switch (k) {
+        case GDK_KEY_comma: show_settings(); break;
+        case GDK_KEY_1: case GDK_KEY_2: case GDK_KEY_3:
+            send_event(30+k-GDK_KEY_1);
+            break;
         case GDK_KEY_s:
-            if (e->state & GDK_MOD1_MASK) toggle_hide(NULL, NULL);
+            if(e->state&GDK_SHIFT_MASK) toggle_pair();
+            else if (e->state & GDK_MOD1_MASK) toggle_hide(NULL, NULL);
             else toggle_tabs(NULL, NULL);
             break;
         case GDK_KEY_d:
@@ -613,8 +760,16 @@ static gboolean key(GtkWidget *w, GdkEventKey *e, gpointer data) {
         case GDK_KEY_0:
             action(NULL, GINT_TO_POINTER(17));
             break;
+        case GDK_KEY_k:
+            show_commands();
+            break;
         case GDK_KEY_l:
-            focus_address();
+            if(e->state&GDK_SHIFT_MASK){
+                show_launcher(NULL,NULL);
+                editing_address=TRUE;
+                gtk_entry_set_text(GTK_ENTRY(launch_field),gtk_entry_get_text(GTK_ENTRY(entry)));
+                gtk_editable_select_region(GTK_EDITABLE(launch_field),0,-1);
+            } else focus_address();
             break;
         case GDK_KEY_t:
             if (e->state & GDK_SHIFT_MASK) send_event(9);
@@ -659,20 +814,10 @@ static void tool(GtkWidget *bar, const char *icon, const char *tip, GCallback cb
 }
 #include "home.h"
 static GtkWidget *split, *fold, *new_button;
-static GtkWidget *rail, *drawer, *edge, *panel;
-static guint hover_timer;
-static gboolean reveal_panel(gpointer show) {
-    hover_timer = 0;
-    gtk_revealer_set_reveal_child(GTK_REVEALER(drawer), auto_hide && show != NULL);
-    return G_SOURCE_REMOVE;
-}
-static gboolean crossing(GtkWidget *widget, GdkEventCrossing *e, gpointer data) {
-    if (!auto_hide || e->detail == GDK_NOTIFY_INFERIOR) return FALSE;
-    gboolean show = e->type == GDK_ENTER_NOTIFY;
-    if (hover_timer) g_source_remove(hover_timer);
-    hover_timer = g_timeout_add(show ? 100 : 260, reveal_panel, GINT_TO_POINTER(show));
-    return FALSE;
-}
+static GtkWidget *rail, *edge, *panel;
+#include "preferences.h"
+#include "advanced.h"
+#include "drawer.h"
 static guint slide_tick;
 static void sync_title(GtkWidget *button, gpointer unused) {
     GtkWidget *title = g_object_get_data(G_OBJECT(button), "title");
@@ -687,11 +832,12 @@ static void sync_title(GtkWidget *button, gpointer unused) {
 static int slide_from,slide_to;
 static gint64 slide_start;
 static gboolean slide_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
-    double t=CLAMP((gdk_frame_clock_get_frame_time(clock)-slide_start)/235000.,0.,1.);
+    double t=CLAMP((gdk_frame_clock_get_frame_time(clock)-slide_start)/(2100.*speed),0.,1.);
     double ease=t*t*(3-2*t);
     gtk_paned_set_position(GTK_PANED(split),(int)(slide_from+(slide_to-slide_from)*ease+.5));
     if (t<1) return G_SOURCE_CONTINUE;
     slide_tick=0;
+    gtk_widget_set_opacity(space_picker,1);
     gtk_container_foreach(GTK_CONTAINER(rows),sync_title,NULL);
     if (recorded) session_save();
     return G_SOURCE_REMOVE;
@@ -699,6 +845,7 @@ static gboolean slide_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unus
 static void stop_slide(void) {
     if (slide_tick) gtk_widget_remove_tick_callback(split,slide_tick);
     slide_tick=0;
+    gtk_widget_set_opacity(space_picker,1);
 }
 static gboolean grab_divider(GtkWidget *widget,GdkEventButton *event,gpointer unused) {
     stop_slide();
@@ -712,17 +859,19 @@ static void resize_tabs(GObject *obj, GParamSpec *spec, gpointer unused) {
     gboolean old=compact;
     compact = width < 140;
     gtk_widget_set_visible(new_button,!compact);
+    gtk_widget_set_visible(space_picker,!compact);
+    gtk_widget_set_opacity(space_picker,slide_tick ? CLAMP((width-140)/60.,0.,1.) : 1);
     gtk_container_foreach(GTK_CONTAINER(rows), sync_title, NULL);
     if (old==compact) return;
+    if (closed_folders) send_event(4);
     gtk_button_set_image(GTK_BUTTON(fold), gtk_image_new_from_icon_name(
-        compact ? "go-next-symbolic" : "go-previous-symbolic", GTK_ICON_SIZE_MENU));
+        compact != right_rail ? "go-next-symbolic" : "go-previous-symbolic", GTK_ICON_SIZE_MENU));
     gtk_widget_set_tooltip_text(fold, compact ? "Expand sidebar" : "Minimize sidebar");
 }
 static void toggle_hide(GtkButton *button, gpointer unused) {
     stop_slide();
-    if (hover_timer) g_source_remove(hover_timer);
-    hover_timer = 0;
-    gtk_revealer_set_reveal_child(GTK_REVEALER(drawer), FALSE);
+    cancel_hover();
+    move_drawer(FALSE,FALSE);
     gboolean hide = !auto_hide;
     if (top_timer) g_source_remove(top_timer);
     top_timer = 0;
@@ -742,18 +891,20 @@ static void toggle_hide(GtkButton *button, gpointer unused) {
     gtk_widget_set_size_request(rail, hide ? expanded_width : 60, -1);
     if (hide) gtk_container_add(GTK_CONTAINER(panel), rail);
     else gtk_paned_pack1(GTK_PANED(split), rail, FALSE, FALSE);
+    gtk_widget_set_visible(space_picker,hide || !compact);
     g_object_unref(rail);
     auto_hide = hide;
-    gtk_widget_set_margin_start(content_frame,hide ? 10 : 0);
+    position_rail();
     gtk_widget_set_margin_top(content_frame,hide ? 10 : 0);
     GtkStyleContext *style=gtk_widget_get_style_context(rail);
     if (hide) gtk_style_context_add_class(style,"floating");
     else gtk_style_context_remove_class(style,"floating");
     gtk_widget_set_visible(edge, hide);
-    gtk_widget_set_visible(drawer, hide);
+    if(hide)gtk_widget_show(rail);
     gtk_widget_set_visible(fold, !hide);
-    gtk_widget_set_margin_start(rail,hide ? 8 : 0);
+
     gtk_widget_set_visible(new_button,hide || !compact);
+    if (closed_folders) send_event(4);
     gtk_container_foreach(GTK_CONTAINER(rows), sync_title, NULL);
     if (!hide) gtk_paned_set_position(GTK_PANED(split), compact ? 60 : expanded_width);
     if (recorded) session_save();
@@ -776,9 +927,27 @@ static void toggle_tabs(GtkButton *button, gpointer unused) {
     if (recorded) session_save();
 }
 // Small pass-through corner masks keep the WebKit surface rectangular for input.
+// The toolbar overlays the page. Keep the mask windows fixed and draw the
+// curve at the exposed edge, even while the revealer is reversing direction.
+static int exposed_top(void) {
+    int x,y;
+    if (!auto_hide || !gtk_widget_get_mapped(top_slide) ||
+        !gtk_widget_get_mapped(top_panel) ||
+        !gtk_widget_translate_coordinates(top_slide,content_frame,0,
+            gtk_widget_get_allocated_height(top_slide),&x,&y))
+        return 0;
+    return MAX(0,y);
+}
+static void invalidate_curves(GtkWidget *widget,gpointer unused) {
+    for(int i=0;i<2;i++) gtk_widget_queue_draw(corners[i]);
+}
+static void toolbar_allocated(GtkWidget *widget,GtkAllocation *bounds,gpointer unused) {
+    invalidate_curves(widget,NULL);
+}
 static gboolean paint_corner(GtkWidget *widget,cairo_t *cr,gpointer data) {
     int corner=GPOINTER_TO_INT(data);
     double r=gtk_widget_get_allocated_width(widget);
+    if (corner<2) cairo_translate(cr,0,exposed_top());
     if (corner&1) { cairo_translate(cr,r,0); cairo_scale(cr,-1,1); }
     if (corner&2) { cairo_translate(cr,0,r); cairo_scale(cr,1,-1); }
     if (light) cairo_set_source_rgb(cr,246./255,244./255,238./255);
@@ -791,37 +960,60 @@ static gboolean paint_corner(GtkWidget *widget,cairo_t *cr,gpointer data) {
 }
 static GtkWidget *page_frame(void) {
     GtkWidget *frame=gtk_overlay_new();
-    gtk_container_add(GTK_CONTAINER(frame),page);
+    panes=gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+    gtk_widget_set_name(panes,"kaze-split");
+    gtk_paned_set_wide_handle(GTK_PANED(panes),TRUE);
+    side_page=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
+    gtk_widget_set_no_show_all(side_page,TRUE);
+    gtk_widget_set_size_request(side_page,240,-1);
+    gtk_paned_pack1(GTK_PANED(panes),side_page,TRUE,FALSE);
+    gtk_paned_pack2(GTK_PANED(panes),page,TRUE,FALSE);
+    gtk_container_add(GTK_CONTAINER(frame),panes);
     gtk_widget_set_margin_end(frame,10);
     gtk_widget_set_margin_bottom(frame,10);
     for(int i=0;i<4;i++) {
         GtkWidget *corner=gtk_drawing_area_new();
+        corners[i]=corner;
         gtk_widget_set_name(corner,"kaze-corner");
         gtk_widget_set_size_request(corner,26,26);
         gtk_widget_set_halign(corner,i&1 ? GTK_ALIGN_END : GTK_ALIGN_START);
-        gtk_widget_set_valign(corner,i&2 ? GTK_ALIGN_END : GTK_ALIGN_START);
+        gtk_widget_set_valign(corner,i&2 ? GTK_ALIGN_END : GTK_ALIGN_FILL);
         gtk_overlay_add_overlay(GTK_OVERLAY(frame),corner);
         gtk_overlay_set_overlay_pass_through(GTK_OVERLAY(frame),corner,TRUE);
         g_signal_connect(corner,"draw",G_CALLBACK(paint_corner),GINT_TO_POINTER(i));
     }
     return frame;
 }
+static cairo_status_t read_icon(void *data,unsigned char *out,unsigned int n) {
+    unsigned int *pos=data;
+    if(n>kaze_icon_png_len-*pos) return CAIRO_STATUS_READ_ERROR;
+    memcpy(out,kaze_icon_png+*pos,n);
+    *pos+=n;
+    return CAIRO_STATUS_SUCCESS;
+}
+static void install_icon(void) {
+    unsigned int pos=0;
+    cairo_surface_t *image=cairo_image_surface_create_from_png_stream(read_icon,&pos);
+    if(cairo_surface_status(image)==CAIRO_STATUS_SUCCESS) {
+        g_autoptr(GdkPixbuf) icon=gdk_pixbuf_get_from_surface(image,0,0,
+            cairo_image_surface_get_width(image),cairo_image_surface_get_height(image));
+        if(icon) gtk_window_set_default_icon(icon);
+    }
+    cairo_surface_destroy(image);
+}
 void ui_start(int priv) {
-    // Keep WebKit's lower-memory rendering path unless explicitly overridden.
-    g_setenv("WEBKIT_DISABLE_DMABUF_RENDERER","1",FALSE);
-    private_mode = priv;
+    // Leave graphics selection to GTK and WebKit. Forcing software rendering
+    // here caused the WebKit content process to abort during video playback.
+    select_mode(priv);
     g_set_prgname("kaze");
     g_set_application_name("Kaze");
     gtk_init(NULL, NULL);
-    g_autoptr(GInputStream) stream = g_memory_input_stream_new_from_data(kaze_svg, kaze_svg_len, NULL);
-    g_autoptr(GdkPixbuf) icon = gdk_pixbuf_new_from_stream(stream, NULL, NULL);
-    if (icon)
-        gtk_window_set_default_icon(icon);
+    install_icon();
     session_init();
     extensions_init();
     window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_default_size(GTK_WINDOW(window), 1100, 720);
-    gtk_window_set_title(GTK_WINDOW(window), priv ? "Kaze — Private" : "Kaze");
+    gtk_window_set_title(GTK_WINDOW(window), ghost ? "Kaze — Ghost" : private_mode ? "Kaze — Guest" : "Kaze");
     g_signal_connect(window, "delete-event", G_CALLBACK(prevent_quit), NULL);
     g_signal_connect(window, "destroy", G_CALLBACK(quit), NULL);
     g_signal_connect(window, "key-press-event", G_CALLBACK(key), NULL);
@@ -831,21 +1023,48 @@ void ui_start(int priv) {
     gtk_container_add(GTK_CONTAINER(layer), root);
     top_slot = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_container_add(GTK_CONTAINER(root), top_slot);
-    GtkWidget *bar = toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+    toolbar=gtk_box_new(GTK_ORIENTATION_VERTICAL,2);
+    gtk_widget_set_name(toolbar,"kaze-toolbar");
+    GtkWidget *bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);
+    gtk_container_add(GTK_CONTAINER(toolbar),bar);
+    second_bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
+    gtk_container_add(GTK_CONTAINER(toolbar),second_bar);
+    const char *quick_labels[]={"New workspace","Rename workspace","Reader","Split","Tasks","Privacy"};
+    int quick_ids[]={23,24,26,20,22,21};
+    for(guint i=0;i<G_N_ELEMENTS(quick_ids);i++){
+        GtkWidget *b=gtk_button_new_with_label(quick_labels[i]);
+        gtk_container_add(GTK_CONTAINER(second_bar),b);
+        g_signal_connect(b,"clicked",G_CALLBACK(action),GINT_TO_POINTER(quick_ids[i]));
+    }
     gtk_widget_set_name(bar, "kaze-top");
-    gtk_container_add(GTK_CONTAINER(top_slot), bar);
-    tool(bar, "view-dual-symbolic", "Auto-hide toolbar and sidebar (Ctrl+Alt+S)", G_CALLBACK(toggle_hide), 0);
-    tool(bar, "go-previous-symbolic", "Back", G_CALLBACK(navigate), 1);
-    tool(bar, "go-next-symbolic", "Forward", G_CALLBACK(navigate), 2);
-    tool(bar, "view-refresh-symbolic", "Reload", G_CALLBACK(navigate), 3);
+    gtk_container_add(GTK_CONTAINER(top_slot), toolbar);
+    GtkWidget *left=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);
+    GtkWidget *right=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);
+    GtkSizeGroup *wings=gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
+    gtk_size_group_add_widget(wings,left);
+    gtk_size_group_add_widget(wings,right);
+    g_object_unref(wings);
+    gtk_box_pack_start(GTK_BOX(bar),left,FALSE,FALSE,0);
+    gtk_box_pack_end(GTK_BOX(bar),right,FALSE,FALSE,0);
+    tool(left, "view-dual-symbolic", "Wind mode · auto-hide controls (Ctrl+Alt+S)", G_CALLBACK(toggle_hide), 0);
+    tool(left, "go-previous-symbolic", "Back", G_CALLBACK(navigate), 1);
+    tool(left, "go-next-symbolic", "Forward", G_CALLBACK(navigate), 2);
+    tool(left, "view-refresh-symbolic", "Reload", G_CALLBACK(navigate), 3);
     entry = gtk_entry_new();
     gtk_entry_set_width_chars(GTK_ENTRY(entry), 5);
+    gtk_entry_set_alignment(GTK_ENTRY(entry),0.5);
     gtk_entry_set_icon_from_icon_name(GTK_ENTRY(entry), GTK_ENTRY_ICON_PRIMARY, "web-browser-symbolic");
-    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), priv ? "Private — Search or enter address"
+    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), private_mode ? "Private — Search or enter address"
                                                           : "Search or enter address");
     GtkWidget *address = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_name(address, "kaze-address");
-    gtk_box_pack_start(GTK_BOX(bar), address, TRUE, TRUE, 5);
+    GtkWidget *slot=gtk_overlay_new();
+    GtkWidget *spacer=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
+    gtk_widget_set_size_request(spacer,140,32);
+    gtk_container_add(GTK_CONTAINER(slot),spacer);
+    gtk_overlay_add_overlay(GTK_OVERLAY(slot),address);
+    g_signal_connect(slot,"get-child-position",G_CALLBACK(place_address),NULL);
+    gtk_box_pack_start(GTK_BOX(bar),slot,TRUE,TRUE,5);
     gtk_box_pack_start(GTK_BOX(address), entry, TRUE, TRUE, 0);
     g_signal_connect(entry, "notify::is-focus", G_CALLBACK(address_focus), NULL);
     g_signal_connect(entry, "activate", G_CALLBACK(clicked), GINT_TO_POINTER(1));
@@ -856,9 +1075,11 @@ void ui_start(int priv) {
     gtk_widget_set_tooltip_text(star, "Bookmark this page (Ctrl+D)");
     g_signal_connect(star, "clicked", G_CALLBACK(action), GINT_TO_POINTER(1));
     gtk_container_add(GTK_CONTAINER(address), star);
-    tool(bar, "list-add-symbolic", "New tab (Ctrl+T)", G_CALLBACK(show_launcher), 0);
-    tool(bar, "window-close-symbolic", "Close tab (Ctrl+W)", G_CALLBACK(clicked), 3);
-    add_menu(bar);
+    GtkWidget *gap=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
+    gtk_box_pack_start(GTK_BOX(right),gap,TRUE,TRUE,0);
+    tool(right, "list-add-symbolic", "New tab (Ctrl+T)", G_CALLBACK(show_launcher), 0);
+    tool(right, "window-close-symbolic", "Close tab (Ctrl+W)", G_CALLBACK(clicked), 3);
+    add_menu(right);
     g_signal_connect(menu_popup,"hide",G_CALLBACK(menu_hidden),NULL);
     findbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
     query = gtk_search_entry_new();
@@ -875,6 +1096,10 @@ void ui_start(int priv) {
     g_signal_connect(body,"button-press-event",G_CALLBACK(grab_divider),NULL);
     rail = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
     gtk_widget_set_name(rail, "kaze-tabs");
+    GtkGesture *swipe=gtk_gesture_swipe_new(rail);
+    gtk_gesture_single_set_touch_only(GTK_GESTURE_SINGLE(swipe),TRUE);
+    g_signal_connect(swipe,"swipe",G_CALLBACK(swipe_space),NULL);
+    g_object_set_data_full(G_OBJECT(rail),"swipe",swipe,g_object_unref);
     gtk_widget_set_size_request(rail, 60, -1);
     gtk_paned_pack1(GTK_PANED(body), rail, FALSE, FALSE);
     apply_palette();
@@ -895,23 +1120,25 @@ void ui_start(int priv) {
     g_signal_connect(fold, "clicked", G_CALLBACK(toggle_tabs), NULL);
     gtk_box_pack_end(GTK_BOX(head),fold,FALSE,FALSE,0);
     gtk_container_add(GTK_CONTAINER(rail),head);
+    space_picker=gtk_combo_box_text_new();
+    for(guint i=0;i<spaces->len;i++)gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(space_picker),spaces->pdata[i]);
+    gtk_widget_set_margin_start(space_picker,6);
+    gtk_widget_set_margin_end(space_picker,6);
+    gtk_container_add(GTK_CONTAINER(rail),space_picker);
+    g_signal_connect(space_picker,"changed",G_CALLBACK(select_space),NULL);
+    schedule_sleep();
     GtkWidget *overlay = gtk_overlay_new();
     gtk_box_pack_start(GTK_BOX(root), overlay, TRUE, TRUE, 0);
     gtk_container_add(GTK_CONTAINER(overlay), body);
     edge = gtk_event_box_new();
-    gtk_widget_set_size_request(edge, 5, -1);
+    gtk_widget_set_size_request(edge, 8, -1);
     gtk_widget_set_halign(edge, GTK_ALIGN_START);
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), edge);
-    drawer = gtk_revealer_new();
-    gtk_widget_set_halign(drawer, GTK_ALIGN_START);
-    gtk_revealer_set_transition_type(GTK_REVEALER(drawer), GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT);
-    gtk_revealer_set_transition_duration(GTK_REVEALER(drawer), 240);
-    panel = gtk_event_box_new();
+    panel=gtk_event_box_new();
     gtk_event_box_set_visible_window(GTK_EVENT_BOX(panel),FALSE);
-    gtk_widget_set_margin_top(drawer,8);
-    gtk_widget_set_margin_bottom(drawer,8);
-    gtk_container_add(GTK_CONTAINER(drawer), panel);
-    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), drawer);
+    gtk_widget_set_no_show_all(panel,TRUE);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay),panel);
+    g_signal_connect(overlay,"get-child-position",G_CALLBACK(place_drawer),NULL);
     top_edge = gtk_event_box_new();
     gtk_widget_set_size_request(top_edge, -1, 5);
     gtk_widget_set_valign(top_edge, GTK_ALIGN_START);
@@ -939,24 +1166,31 @@ void ui_start(int priv) {
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_EXTERNAL,
                                    GTK_POLICY_AUTOMATIC);
     gtk_box_pack_start(GTK_BOX(rail), scroll, TRUE, TRUE, 0);
-    rows = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    rows = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
     gtk_container_set_border_width(GTK_CONTAINER(rows), 6);
     gtk_container_add(GTK_CONTAINER(scroll), rows);
-    page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    page = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_widget_set_size_request(page, 260, -1);
     init_home();
+    gtk_box_set_homogeneous(GTK_BOX(page),TRUE);
     content_frame=page_frame();
+    g_signal_connect(top_slide,"size-allocate",G_CALLBACK(toolbar_allocated),NULL);
+    g_signal_connect(top_panel,"unmap",G_CALLBACK(invalidate_curves),NULL);
+    g_signal_connect(top_slide,"unmap",G_CALLBACK(invalidate_curves),NULL);
     gtk_paned_pack2(GTK_PANED(body), content_frame, TRUE, FALSE);
     gboolean restore_hide = auto_hide, restore_rail = compact;
     auto_hide = compact = FALSE;
     g_signal_connect(body, "notify::position", G_CALLBACK(resize_tabs), NULL);
     gtk_paned_set_position(GTK_PANED(body), restore_rail ? 60 : expanded_width);
+    position_rail();
     gtk_widget_show_all(window);
+    apply_layout();
+    gtk_widget_set_visible(space_picker,!compact);
     gtk_widget_set_visible(new_button,!compact);
     gtk_widget_hide(launcher);
     gtk_widget_hide(shade);
     gtk_widget_hide(edge);
-    gtk_widget_hide(drawer);
+    gtk_widget_hide(panel);
     gtk_widget_hide(top_slide);
     gtk_widget_hide(top_edge);
     if (restore_hide) toggle_hide(NULL, NULL);
@@ -966,11 +1200,23 @@ int ui_next(void) {
     while (event == -1)
         gtk_main_iteration_do(TRUE);
     int result = event;
+    if(result==3 && companion) end_pair();
     if (result == 0 && recorded) session_save();
     event = -1;
     return result;
 }
 const unsigned char *ui_text(int kind) {
+    if (kind==4) return (const unsigned char *)(folder_input ? folder_input : "");
+    if(kind>=20000){
+        g_free(restored);
+        restored=tab_value(kind%10000,kind>=30000?"original":"alias");
+        return (const unsigned char *)(restored?restored:"");
+    }
+    if (kind>=10000) {
+        g_free(restored);
+        restored=folder_path(kind-10000);
+        return (const unsigned char *)(restored ? restored : "");
+    }
     if (kind >= 100)
         return (const unsigned char *)restore_field(kind);
     const char *s = kind == 0   ? gtk_entry_get_text(GTK_ENTRY(entry))
@@ -980,14 +1226,90 @@ const unsigned char *ui_text(int kind) {
                                 : wk.web_view_get_title(view);
     return (const unsigned char *)(s ? s : "");
 }
+static void configure_web(WebKitWebView *view) {
+    set_filter(view);
+    privacy_script(wk.web_view_get_user_content_manager(view));
+    extensions_apply(wk.web_view_get_user_content_manager(view));
+    WebKitSettings *settings = wk.web_view_get_settings(view);
+    if(ghost || strict_surface)wk.settings_set_enable_webgl(settings,FALSE);
+    g_signal_connect(view,"permission-request",G_CALLBACK(reject_permission),NULL);
+    wk.settings_set_enable_back_forward_navigation_gestures(settings,TRUE);
+    wk.settings_set_enable_page_cache(settings, FALSE);
+    wk.settings_set_media_playback_requires_user_gesture(settings, TRUE);
+    wk.settings_set_javascript_can_open_windows_automatically(settings, FALSE);
+    g_signal_connect(view,"decide-policy",G_CALLBACK(policy),NULL);
+}
+static void preview_address(WebKitWebView *web,GParamSpec *p,GtkEntry *address) {
+    const char *uri=wk.web_view_get_uri(web);
+    gtk_entry_set_text(address,uri ? uri : "");
+    set_filter(web);
+}
+static GtkWidget *peek_card,*peek_back;
+static void finish_peek(GtkWidget *button,gpointer data){
+    if(!preview)return;
+    int command=GPOINTER_TO_INT(data);
+    const char *uri=wk.web_view_get_uri(preview);
+    if(command && uri && (g_str_has_prefix(uri,"https://") || g_str_has_prefix(uri,"http://"))){
+        g_free(popup);
+        popup=g_strdup(uri);
+        if(command==54 && companion)end_pair();
+        send_event(command);
+    }
+    preview=NULL;
+    gtk_widget_destroy(peek_card);
+    gtk_widget_destroy(peek_back);
+    if(view)gtk_widget_grab_focus(GTK_WIDGET(view));
+    g_idle_add(release_unused_memory,NULL);
+}
+static gboolean outside_peek(GtkWidget *w,GdkEventButton *e,gpointer data){
+    finish_peek(NULL,NULL);
+    return TRUE;
+}
+static gboolean peek_link(gpointer data) {
+    if (preview || !context || !gtk_widget_get_visible(window)) return G_SOURCE_REMOVE;
+    g_autofree char *url=protect_url(data);
+    GtkOverlay *layer=GTK_OVERLAY(gtk_bin_get_child(GTK_BIN(window)));
+    peek_back=gtk_event_box_new();
+    gtk_widget_set_name(peek_back,"kaze-shade");
+    gtk_overlay_add_overlay(layer,peek_back);
+    g_signal_connect(peek_back,"button-press-event",G_CALLBACK(outside_peek),NULL);
+    peek_card=gtk_box_new(GTK_ORIENTATION_VERTICAL,10);
+    gtk_widget_set_name(peek_card,"kaze-launch");
+    int inset=CLAMP(gtk_widget_get_allocated_width(window)/12,16,112);
+    gtk_widget_set_margin_start(peek_card,inset);
+    gtk_widget_set_margin_end(peek_card,inset);
+    gtk_widget_set_margin_top(peek_card,44);
+    gtk_widget_set_margin_bottom(peek_card,44);
+    gtk_overlay_add_overlay(layer,peek_card);
+    GtkWidget *bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+    gtk_container_add(GTK_CONTAINER(peek_card),bar);
+    tool(bar,"window-close-symbolic","Close preview",G_CALLBACK(finish_peek),0);
+    tool(bar,"window-new-symbolic","Open as tab",G_CALLBACK(finish_peek),8);
+    tool(bar,"view-dual-symbolic","Open in split",G_CALLBACK(finish_peek),54);
+    GtkWidget *address=gtk_entry_new();
+    gtk_editable_set_editable(GTK_EDITABLE(address),FALSE);
+    gtk_entry_set_text(GTK_ENTRY(address),url);
+    gtk_box_pack_start(GTK_BOX(bar),address,TRUE,TRUE,0);
+    preview=(WebKitWebView *)wk.web_view_new_with_context(context);
+    configure_web(preview);
+    g_signal_connect_object(preview,"notify::uri",G_CALLBACK(preview_address),address,0);
+    gtk_box_pack_start(GTK_BOX(peek_card),GTK_WIDGET(preview),TRUE,TRUE,0);
+    gtk_widget_show_all(peek_back);
+    gtk_widget_show_all(peek_card);
+    gtk_widget_grab_focus(GTK_WIDGET(preview));
+    wk.web_view_load_uri(preview,url);
+    return G_SOURCE_REMOVE;
+}
 static void create_view(void) {
     if (!context) {
-        load_engine();
+        if(!g_hash_table_size(contexts))load_engine();
+        g_autofree char *scope=active_space?g_strdup_printf("SearchLite/containers/%d",active_space):g_strdup("SearchLite");
         if (private_mode)
             context = wk.web_context_new_ephemeral();
         else {
-            char *dir = g_build_filename(g_get_user_data_dir(), "SearchLite", NULL);
-            char *cache = g_build_filename(g_get_user_cache_dir(), "SearchLite", NULL);
+            char *dir = g_build_filename(g_get_user_data_dir(), scope, NULL);
+            char *cache = g_build_filename(g_get_user_cache_dir(), scope, NULL);
+            g_mkdir_with_parents(dir,0700);
             WebKitWebsiteDataManager *manager = wk.website_data_manager_new(
                 "base-data-directory", dir, "base-cache-directory", cache, NULL);
             context = wk.web_context_new_with_website_data_manager(manager);
@@ -995,10 +1317,16 @@ static void create_view(void) {
             g_free(dir);
             g_free(cache);
         }
+        wk.cookie_manager_set_accept_policy(wk.web_context_get_cookie_manager(context), WEBKIT_COOKIE_POLICY_ACCEPT_NO_THIRD_PARTY);
+        g_hash_table_insert(contexts,GINT_TO_POINTER(active_space),context);
         downloads_init();
+        if(!private_mode) {
+            g_autofree char *icons=g_build_filename(g_get_user_cache_dir(),scope,"icons",NULL);
+            wk.web_context_set_favicon_database_directory(context,icons);
+        }
         if (!private_mode) {
             g_autofree char *cookie_file =
-                g_build_filename(g_get_user_data_dir(), "SearchLite", "cookies.sqlite", NULL);
+                g_build_filename(g_get_user_data_dir(), scope, "cookies.sqlite", NULL);
             wk.cookie_manager_set_persistent_storage(wk.web_context_get_cookie_manager(context),
                                                      cookie_file,
                                                      WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
@@ -1013,31 +1341,59 @@ static void create_view(void) {
     }
     view = (WebKitWebView *)wk.web_view_new_with_context(context);
     views->pdata[current] = view;
-    set_filter(view);
-    extensions_apply(wk.web_view_get_user_content_manager(view));
+    configure_web(view);
+    watch_media(view);
     g_signal_connect(view, "load-changed", G_CALLBACK(loaded), NULL);
-    WebKitSettings *settings = wk.web_view_get_settings(view);
-    wk.settings_set_enable_page_cache(settings, FALSE);
-    wk.settings_set_media_playback_requires_user_gesture(settings, TRUE);
-    wk.settings_set_javascript_can_open_windows_automatically(settings, FALSE);
     g_signal_connect(view, "notify::title", G_CALLBACK(changed), NULL);
+    g_signal_connect(view,"notify::favicon",G_CALLBACK(changed),NULL);
+    g_signal_connect(view,"focus-in-event",G_CALLBACK(focus_pane),NULL);
     g_signal_connect(view, "notify::uri", G_CALLBACK(changed), NULL);
-    g_signal_connect(view, "decide-policy", G_CALLBACK(policy), NULL);
+
     gtk_box_pack_start(GTK_BOX(page), GTK_WIDGET(view), TRUE, TRUE, 0);
     gtk_widget_show(GTK_WIDGET(view));
 }
+static gboolean tab_entrance(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
+    double t=CLAMP((gdk_frame_clock_get_frame_time(clock)-*(gint64*)data)/(1450.*speed),0.,1.);
+    gtk_widget_set_opacity(widget,1-.32*(1-t)*(1-t));
+    return t<1;
+}
 void ui_show(int index, const unsigned char *url, size_t len, int reset) {
+    if ((guint)index<views->len && views->pdata[index] &&
+        wk.web_view_get_context(views->pdata[index])!=context) {
+        if(companion)end_pair();
+        discard(index);
+    }
+    gboolean switching=index!=current;
     gtk_widget_set_visible(home, !len);
     end_find();
-    if (view && index != current)
-        gtk_widget_hide(GTK_WIDGET(view));
+    if(index!=current) {
+        WebKitWebView *target=(guint)index<views->len ? views->pdata[index] : NULL;
+        if(view && (pair_next || (target && target==companion))) {
+            if (pair_next) open_pair();
+            companion=view;
+            gtk_button_set_label(GTK_BUTTON(split_item),"Exit split view");
+        } else {
+            end_pair();
+            if(view) {
+                gtk_widget_hide(GTK_WIDGET(view));
+                g_object_set_data(G_OBJECT(view),"idle",GSIZE_TO_POINTER(g_get_monotonic_time()));
+            }
+        }
+        pair_next=FALSE;
+    }
     current = index;
     if (views->len <= (guint)index)
         g_ptr_array_set_size(views, index + 1);
     view = views->pdata[index];
+    if(view) g_object_set_data(G_OBJECT(view),"idle",NULL);
     if (saver)
         suspend_others();
     g_autofree char *s = len ? g_strndup((const char *)url, len) : g_strdup("");
+    if (len && !(view && reset)) {
+        char *safe = protect_url(s);
+        g_free(s);
+        s = safe;
+    }
     if (view && reset) {
         gtk_entry_set_text(GTK_ENTRY(entry), s);
         gtk_widget_show(GTK_WIDGET(view));
@@ -1061,7 +1417,23 @@ void ui_show(int index, const unsigned char *url, size_t len, int reset) {
             }
         }
     }
+    if(switching && motion_enabled() && !companion) {
+        gint64 *start=g_new(gint64,1);
+        *start=g_get_monotonic_time();
+        gtk_widget_add_tick_callback(page,tab_entrance,start,g_free);
+    }
     refresh_star();
+}
+static void mark_unloaded(GtkWidget *web,GtkWidget *row) {
+    g_autofree char *name=gtk_widget_get_tooltip_text(row);
+    g_autofree char *tip=g_strdup_printf("%s — Opens on selection",name ? name : "");
+    gtk_widget_set_tooltip_text(row,tip);
+    gtk_widget_set_opacity(row,.65);
+    GtkWidget *tile=g_object_get_data(G_OBJECT(row),"tile");
+    if(GTK_IS_IMAGE(tile))
+        gtk_image_set_from_icon_name(GTK_IMAGE(tile),"weather-clear-night-symbolic",GTK_ICON_SIZE_MENU);
+    else
+        gtk_label_set_text(GTK_LABEL(tile),"☾");
 }
 void ui_row(int i, const unsigned char *text, size_t len, int selected) {
     char *s = g_strndup((const char *)text, len);
@@ -1075,7 +1447,21 @@ void ui_row(int i, const unsigned char *text, size_t len, int selected) {
     GtkWidget *tile = !strcmp(s,"New tab") ?
         gtk_image_new_from_icon_name("go-home-symbolic",GTK_ICON_SIZE_MENU) :
         gtk_label_new(*initial ? initial : "•");
-    gtk_widget_set_size_request(tile, 24, 24);
+    WebKitWebView *web=(guint)i<views->len ? views->pdata[i] : NULL;
+    cairo_surface_t *icon=web ? wk.web_view_get_favicon(web) : NULL;
+    if(icon && cairo_surface_get_type(icon)==CAIRO_SURFACE_TYPE_IMAGE) {
+        int w=cairo_image_surface_get_width(icon),h=cairo_image_surface_get_height(icon);
+        if(w>0 && h>0 && w<=1024 && h<=1024) {
+            g_autoptr(GdkPixbuf) src=gdk_pixbuf_get_from_surface(icon,0,0,w,h);
+            if(src) {
+                g_autoptr(GdkPixbuf) small=gdk_pixbuf_scale_simple(src,18,18,GDK_INTERP_BILINEAR);
+                g_object_ref_sink(tile);
+                g_object_unref(tile);
+                tile=gtk_image_new_from_pixbuf(small);
+            }
+        }
+    }
+    gtk_widget_set_size_request(tile, 22, 22);
     gtk_widget_set_valign(tile,GTK_ALIGN_CENTER);
     gtk_style_context_add_class(gtk_widget_get_style_context(tile), "tile");
     gtk_box_pack_start(GTK_BOX(line), tile, FALSE, FALSE, 0);
@@ -1091,16 +1477,47 @@ void ui_row(int i, const unsigned char *text, size_t len, int selected) {
     gtk_label_set_ellipsize(label, PANGO_ELLIPSIZE_END);
     gtk_button_set_relief(GTK_BUTTON(b), selected ? GTK_RELIEF_NORMAL : GTK_RELIEF_NONE);
     gtk_widget_set_tooltip_text(b, s);
+    g_object_set_data(G_OBJECT(b),"tile",tile);
+    if(!selected && web)
+        g_signal_connect_object(web,"destroy",G_CALLBACK(mark_unloaded),b,0);
+    else if(!selected && strcmp(name,"New tab"))
+        mark_unloaded(NULL,b);
     g_signal_connect(b, "clicked", G_CALLBACK(clicked), GINT_TO_POINTER(100 + i));
-    gtk_container_add(GTK_CONTAINER(rows), b);
+    attach_tab(b,i);
     g_free(s);
 }
 static void remove_row(GtkWidget *w, gpointer data) { gtk_widget_destroy(w); }
 void ui_command(int action) {
+    if(action>=1000) {
+        active_space=action-1000;
+        context=g_hash_table_lookup(contexts,GINT_TO_POINTER(active_space));
+        g_signal_handlers_block_by_func(space_picker,select_space,NULL);
+        gtk_combo_box_set_active(GTK_COMBO_BOX(space_picker),active_space);
+        g_signal_handlers_unblock_by_func(space_picker,select_space,NULL);
+    }
+    if(action==33) pair_next=TRUE;
+    if(action==21) {
+        for(guint i=0;i<views->len;i++){
+            WebKitWebView *w=views->pdata[i];
+            if(w && wk.web_view_get_context(w)!=g_hash_table_lookup(contexts,GINT_TO_POINTER(ui_restore(-3-i)))){
+                if(companion && (w==companion || w==view))end_pair();
+                discard(i);
+            }
+        }
+        if((live_limit || feather) && !saver)sleep_idle(NULL);
+    }
+    if(action==34) {
+        GtkWidget *d=gtk_message_dialog_new(GTK_WINDOW(window),GTK_DIALOG_MODAL,GTK_MESSAGE_INFO,
+            GTK_BUTTONS_CLOSE,"Open two websites in this workspace to use split view.");
+        gtk_dialog_run(GTK_DIALOG(d));
+        gtk_widget_destroy(d);
+    }
     if (action == 20) {
         g_key_file_unref(session);
         session = g_key_file_new();
         recorded = 0;
+        essentials=NULL;
+        if (branches) g_hash_table_remove_all(branches);
     }
     if (action == 21)
         session_save();

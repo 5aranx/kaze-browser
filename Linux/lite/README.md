@@ -4,9 +4,91 @@
 
 Run `./kaze` or `./kaze --private https://example.org` on x86-64 Linux. This preview uses the system GTK 3, JSON-GLib and WebKitGTK 4.1 (2.40 or newer). The runtime packages on Arch Linux are `gtk3`, `json-glib` and `webkit2gtk-4.1`. Other distributions may require a local build for glibc compatibility. The executable uses no Python interpreter. Keep your system WebKitGTK updated.
 
+## 0.8.4 · Centered address bar
+
+The address field uses half the window width up to 640 px and fits between the controls. Text aligns left during editing.
+
+## 0.8.3 · Compact controls
+
+Reduced vertical padding on the address bar, home search field, sidebar tabs and New tab button.
+
+## 0.8.2 · Toolbar corners
+
+The upper curves follow the exposed page edge as the toolbar slides. Both toolbar layouts use the selected background color.
+
+## 0.8.1 · Sidebar and corners
+
+Wind mode keeps page corners anchored while the toolbar moves. Rest the pointer at the sidebar edge for 300 ms to open it. Returning within 420 ms cancels dismissal. Reduce motion skips the sliding animation and keeps the hover delay.
+
+## 0.8.0 · Workspaces and controls
+
+Press **Ctrl+K** and type a command name. **Ctrl+T** also finds existing tabs, bookmarks and history. **Ctrl+Shift+L** edits the current address in the floating launcher.
+
+| Control | What it does |
+| --- | --- |
+| New workspace / Rename workspace | Type a name with an optional symbol or emoji. Swipe horizontally on the sidebar with a touchscreen to cycle spaces. |
+| Ghost workspace | Opens a separate temporary Ghost window. Close that window to discard its session. |
+| Tab context menu | Rename, duplicate, mute, unload a background tab, reset a pin to its saved URL, or move a tab to another container. Moving can lose edits. |
+| Group tabs by site | Groups regular tabs by host on demand and replaces their current folder assignments. Drop tabs on folder headers. Rename a folder from one of its tabs. |
+| Peek | Alt-click a link, then close, open as a tab or split. Escape and clicking the backdrop dismiss the preview. Opening or splitting reloads the URL. |
+| Wind mode | Ctrl+Alt+S hides both toolbars until you hover over an edge. |
+| Reader mode | Toggle a reading stylesheet for the current document. Works best on article pages. |
+| Customize Kaze | Set page radius, animation duration, extra shortcuts, second toolbar, Peek trigger and automatic previews for external links from pins. |
+| Task manager | Shows a snapshot of readable Linux process-tree PSS and tab activity. Select a tab to switch to it or unload an eligible background tab. WebKitGTK does not expose reliable per-tab PSS. |
+
+**Storage.** Each workspace uses its own WebKit cookie and website storage context when first loaded. The first workspace retains the pre-upgrade profile. Other Standard workspaces start with fresh website sessions under `SearchLite/containers/`. Kaze still shares the browser library, preferences, extensions and downloads across workspaces within the window. Closing a Guest or Ghost window discards all its workspaces. A site may still require authentication.
+
+**Memory.** In Customize Kaze, enable adaptive sleeping to target one live page when Linux reports less than one sixth of system memory available. Feather mode applies that target continuously. Both protect visible, pinned, loading and audible pages and detect playing top-level HTML media. Muted embeds can be missed. Manual unload and immediate Memory Saver can interrupt playback. Save drafts first. Background containers may keep network processes alive.
+
+**Privacy.** Customize Kaze can disable WebGL for newly created views and deny permission requests on the current host. These options reduce exposure but do not prevent all fingerprinting. To choose a DNS resolver on Linux, run `./kaze-dns RESOLVER_IP --guest` with a trusted IPv4 address and Bubblewrap installed. This optional Bash launcher gives the process tree a private resolver configuration, leaving host files unchanged. It uses ordinary DNS. Proxies, caches and applications using their own resolver may behave differently.
+
+## 0.7.0 native tabs preview
+
+- Right-click a tab to pin it, add it to Essentials, move it between workspaces or assign a folder. Type `Research/Linux` for nested folders. Submit a blank name to move out. Empty folders disappear.
+- Essentials appear as tiles in every workspace. Selecting one switches to its original workspace. Pinned tabs belong to one workspace. The compact rail flattens folders to icons.
+- Drag a tab onto another tab to reorder it and adopt the destination group. Dropping onto an Essential promotes it. Standard restores these groups at startup.
+- Press Ctrl+Shift+S to split two sites. Drag the divider to resize them. Press the shortcut again to exit.
+- Alt-click a link to preview it in a temporary view in the same browser session. Close it with Escape or open the page as a tab. Some Linux window managers reserve Alt-click.
+- Under Settings, choose **Place sidebar on the right**. The floating sidebar follows the selected edge. Back and forward gestures depend on WebKitGTK and device support.
+
+## 0.6.0 privacy preview
+
+Open **Privacy and windows** from the menu to see the current mode, filter status and session counters. Kaze requires no account. Websites can still require sign-in. These modes do not hide your IP or bypass access controls.
+
+| Launch | Behavior |
+| --- | --- |
+| `./kaze` | Uses Guest unless an existing Standard session file is present. |
+| `./kaze --guest` or `--private` | Temporary cookies, tabs and library. No profile extensions. |
+| `./kaze --ghost` | Guest plus WebGL disabled, permission requests denied, and HTTP navigation restrictions. |
+| `./kaze --standard` | Saves the profile. Once a session is saved, later unflagged launches use Standard. |
+
+Guest and Ghost share site data between tabs within one workspace. Close the window to discard the session. Downloads remain on disk, as can the shared compiled filter list. All modes request third-party cookie blocking and use WebKit tracking prevention.
+
+Temporary windows remove UTM, fbclid, gclid and msclkid parameters on browser-initiated loads. Common signature and login keys skip cleanup. In-page requests may still include tracking parameters. The optional prompt control targets Google One Tap frames and visible English reject buttons in supported OneTrust and Cookiebot banners. Turn it off and reload if a site misbehaves.
+
+Ghost upgrades typed HTTP addresses to HTTPS and refuses insecure navigation events outside localhost, 127.0.0.1 and ::1. This does not cover every subresource. Some sites need permissions or WebGL and may work better in Guest. The dashboard reports filter status, not per-request ad counts.
+
 ## Browsing
 
-Kaze defaults to disabling WebKit's DMA-BUF renderer to reduce memory use. If scrolling or video performance suffers, compare with `WEBKIT_DISABLE_DMABUF_RENDERER=0 ./kaze` after closing the browser. Memory saver separately unloads inactive tabs.
+### 0.5.0 memory controls
+
+Open **Settings** with Ctrl+, and set **Maximum live tabs** to 2 for a small working set. Zero is unlimited. When over the target, Kaze unloads the oldest eligible background tab first. Pinned, loading, audible and visible pages are protected, so this is a soft limit. A sleeping tab keeps its URL and reloads on selection. Save forms and edits before enabling this feature.
+
+The home screen releases the decoded wallpaper after 1.5 seconds without repainting. The original artwork stays embedded in the executable. The sleep timer runs only when a sleep interval or tab limit is enabled and immediate Memory Saver is off.
+
+A dimmed tab with a moon icon loads when selected. For the smallest working set choose **1** under Maximum live tabs. Choose **2** if you often switch back and forth. Leave the immediate Memory Saver option off when using the limit so pinned and audible tabs stay protected.
+
+### Navigation
+
+Use the sidebar picker or Ctrl+1, Ctrl+2 and Ctrl+3 for Personal, Work and Development. Each has its own tab list. WebKit website data is isolated by workspace. History and bookmarks are shared.
+
+With two websites open in a workspace, press Ctrl+Shift+S to pair the current site with the next website. Click a pane to focus it. Repeat the shortcut to leave split view. Selecting an unrelated tab also ends the split.
+
+Ctrl+, opens Settings. Choose a theme, reduce motion, change blocking globally or allow ads on the current hostname. Reload pages after changing filters. Regular windows display favicons for loaded pages when available. Private windows use local fallback icons.
+
+Timed sleep defaults to off. Choose a delay in minutes to unload inactive tabs. Kaze checks every 30 seconds and skips pinned, loading, audible and visible pages. Unsaved forms and paused media can be lost. The separate Memory Saver command is immediate and keeps both visible panes awake.
+
+Kaze uses the system graphics defaults for video playback. No launch flags are required. Use the tab limit and idle timer to reduce background memory use.
 
 Type an HTTP(S) address or submit a Google search. Address completion uses local history and bookmarks. Open the top-right menu for the library, downloads, extensions, private windows and memory controls.
 
@@ -14,7 +96,7 @@ Type an HTTP(S) address or submit a Google search. Address completion uses local
 | --- | --- |
 | Ctrl+L / Ctrl+T / Ctrl+W | Edit address / open centered launcher / close tab |
 | Ctrl+S | Collapse or expand the sidebar |
-| Ctrl+Alt+S | Auto-hide both bars. Hover at the left or top edge to reveal them |
+| Ctrl+Alt+S | Auto-hide both bars. Hover at the sidebar or top edge to reveal them |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+Shift+T | Reopen a closed URL |
 | Alt+Left / Alt+Right / Ctrl+R | Back / forward / reload |
@@ -28,7 +110,7 @@ Type an HTTP(S) address or submit a Google search. Address completion uses local
 
 **New tabs** open from Ctrl+T or the plus button. The launcher highlights the first local suggestion. Use ↑ and ↓ to browse results, Enter to open the selection, or Escape to cancel. Type a URL or search to open it in a new tab. Tab switches to commands, including New blank tab for the Fuji home page. Drag the sidebar divider to resize it.
 
-**Block ads and trackers** combines the original WebKit filters with 1,330 third-party rules converted from EasyList using Brave’s adblock-rust. Reload after changing the setting. See [filter sources, license and limitations](BLOCKING.md).
+**Block ads and trackers** combines the original WebKit filters with 1,434 third-party rules converted from EasyList using Brave’s adblock-rust. Reload after changing the setting. See [filter sources, license and limitations](BLOCKING.md).
 
 **Extensions** accepts local unpacked Manifest V2/V3 folders containing HTTP(S) content scripts or CSS. Select Load unpacked, review the requested sites, and approve only code you trust. Scripts can read and change those pages. Test with the included sample-extension folder and reload https://example.org/ to see a green heading with a checkmark. Reload pages after enabling, disabling or removing an extension. The manager stores a snapshot. To update it, remove and import again. Scripts run in isolated worlds. This subset has no Chrome Web Store installation, chrome.* APIs, background workers, toolbar popups or native messaging. Document idle runs at document end.
 
@@ -41,4 +123,5 @@ The tab and navigation logic in browser.rt targets [Rattle's Rust dialect](https
 * Run `./build.sh` with a Rust 2024 compiler, cc, xxd, pkg-config and development headers for the runtime libraries. This runs address tests before building the optimized executable. With rustup and no default version use `RUSTUP_TOOLCHAIN=1.99.1 ./build.sh` if installed.
 * Run `./test.sh` on a graphical display with the same build dependencies and Python 3 for the local HTTP fixture. It uses temporary profiles and disables GStreamer plug-in discovery for this non-media test.
 * The experimental `RATTLE_ROOT=/path/to/rattle/rattle ./build-rattle.sh` stages a Bazel package inside a [bootstrapped Rattle checkout](https://github.com/anthropics/rattle/tree/main/rattle). This untested target requests an unproved build and may need dialect or linker adjustments. It follows upstream revision 3237c1496bb7566637d2bacf51c67d8c984d4e56.
-* The optional bench.py compares startup URL lists with the earlier Python browser when run inside the full checkout. Only the foreground URL loads initially in Lite. Measurements of five supplied URLs do not represent five live pages.
+* Run `python3 bench.py --runs 3` on Linux with a graphical display to measure summed process-tree PSS for the idle private home page and one local page with four deferred URLs. The benchmark reports MiB after eight and four seconds respectively. Use `--compare` in the full checkout to include the Python prototype.
+* Run `python3 bench.py --live` to compare five visited local pages with no tab limit, a limit of two and a limit of one. It compiles a temporary GTK helper to send Ctrl+Tab to the executable in isolated profiles and samples PSS five seconds after the fifth page loads. This requires a C compiler, pkg-config and GTK 3 headers.

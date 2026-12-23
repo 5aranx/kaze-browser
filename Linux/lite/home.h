@@ -1,9 +1,18 @@
 // Native new tab. Decode the landscape only while a blank tab is visible.
 static GtkWidget *home, *home_search;
 static cairo_surface_t *landscape;
+static guint art_timer;
 static void release_art(GtkWidget *widget, gpointer unused) {
+    if(art_timer) g_source_remove(art_timer);
+    art_timer=0;
     if (landscape) cairo_surface_destroy(landscape);
     landscape = NULL;
+}
+static gboolean expire_art(gpointer unused) {
+    art_timer=0;
+    release_art(NULL,NULL);
+    release_unused_memory(NULL);
+    return G_SOURCE_REMOVE;
 }
 static gboolean paint_home(GtkWidget *widget, cairo_t *cr, gpointer unused) {
     int w = gtk_widget_get_allocated_width(widget), h = gtk_widget_get_allocated_height(widget);
@@ -30,6 +39,10 @@ static gboolean paint_home(GtkWidget *widget, cairo_t *cr, gpointer unused) {
         cairo_scale(cr,scale,scale);
         cairo_set_source_surface(cr,landscape,0,0);
         cairo_paint(cr);
+        // The compositor retains the painted frame. Keep decoded pixels only
+        // through a burst of resize/expose events, then reclaim the buffer.
+        if(art_timer) g_source_remove(art_timer);
+        art_timer=g_timeout_add(1500,expire_art,NULL);
     }
     return FALSE;
 }
@@ -58,7 +71,7 @@ static void init_home(void) {
     gtk_widget_set_valign(box,GTK_ALIGN_CENTER);
     gtk_overlay_add_overlay(GTK_OVERLAY(home),box);
     g_signal_connect(home,"size-allocate",G_CALLBACK(fit_home),box);
-    GtkWidget *title = gtk_label_new(private_mode ? "Kaze  ·  Private" : "Kaze");
+    GtkWidget *title = gtk_label_new(ghost ? "Kaze  ·  Ghost" : private_mode ? "Kaze  ·  Guest" : "Kaze");
     gtk_container_add(GTK_CONTAINER(box),title);
     home_search = gtk_entry_new();
     gtk_entry_set_width_chars(GTK_ENTRY(home_search),6);
@@ -75,7 +88,7 @@ static void init_home(void) {
     GtkCssProvider *style = gtk_css_provider_new();
     gtk_css_provider_load_from_data(style,
         "#kaze-home label {font: italic 54px serif;color:#000000;text-shadow:0 1px 6px #F6F4EE;}"
-        "#kaze-home entry {padding:12px 20px;font-size:16px;border-radius:32px;}"
+        "#kaze-home entry {min-height:28px;padding:5px 16px;font-size:16px;border-radius:20px;}"
         "#kaze-home button {padding:11px;min-width:22px;min-height:22px;border-radius:24px;}",-1,NULL);
     gtk_style_context_add_provider_for_screen(gtk_widget_get_screen(window),GTK_STYLE_PROVIDER(style),600);
     g_object_unref(style);

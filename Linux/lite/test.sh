@@ -22,13 +22,18 @@ cat > "$tmp/manifest.json" <<'JSON'
 JSON
 echo 'document.documentElement.setAttribute("data-extension","injected")' > "$tmp/script.js"
 python3 - <<'PY'
-import http.server,threading,os,subprocess,pathlib
+import http.server,threading,os,subprocess,pathlib,base64
 class H(http.server.BaseHTTPRequestHandler):
     leaked=False
     def do_GET(self):
         if self.path=="/ad-probe":
             H.leaked=True
         self.send_response(200)
+        if self.path=="/favicon.ico":
+            self.send_header("Content-Type","image/png")
+            self.end_headers()
+            self.wfile.write(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+            return
         if self.path=="/download":
             self.send_header("Content-Type","application/octet-stream")
             self.send_header("Content-Disposition","attachment; filename=check.txt")
@@ -38,14 +43,34 @@ class H(http.server.BaseHTTPRequestHandler):
             return
         self.send_header("Content-Type","text/html")
         self.end_headers()
-        self.wfile.write(f'<img src="http://localhost:{self.server.server_port}/ad-probe">'.encode())
-        self.wfile.write(b"""<title>waiting</title><div class="ad-slot">test</div>
+        if self.path=="/isolate":
+            self.wfile.write(b"""<script>
+            const cookie=document.cookie.includes('isolate=1'),stored=localStorage.getItem('isolate')==='1';
+            document.title=cookie===stored?(cookie?'same':'clean'):'leak';
+            document.cookie='isolate=1';localStorage.setItem('isolate','1');
+            </script>""")
+            return
+        if self.path=="/privacy?keep=a%2Fb":
+            self.wfile.write(b"""<div id="onetrust-banner-sdk">
+              <button type="button" id="onetrust-reject-all-handler" onclick="document.title='declined'">Reject all</button>
+              </div><script>document.cookie="probe=1"</script>""")
+            return
+        if not getattr(H,"probed",False):
+            H.probed=True
+            self.wfile.write(f'<img src="http://localhost:{self.server.server_port}/ad-probe">'.encode())
+        self.wfile.write(b"""<link rel="icon" href="/favicon.ico"><title>waiting</title><div class="ad-slot">test</div>
         <script>setTimeout(()=>{document.title=document.documentElement.dataset.extension+":"+
           (getComputedStyle(document.querySelector('.ad-slot')).display==='none'?'blocked':'visible')},100)</script>""")
 server=http.server.ThreadingHTTPServer(("127.0.0.1",0),H)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 driver=pathlib.Path(os.environ["FIXTURE"])/"driver"
-subprocess.run([driver,f"http://127.0.0.1:{server.server_port}/"],check=True,timeout=75)
+for flags,env in [([],{}),(["--ghost"],{"EXPECT_GHOST":"1"})]:
+    subprocess.run([driver,*flags,f"http://127.0.0.1:{server.server_port}/privacy?utm_source=test&keep=a%2Fb&fbclid=123#anchor"],
+                   env=dict(os.environ,CHECK_PRIVACY="1",**env),check=True,timeout=25)
+    assert not (pathlib.Path(os.environ["XDG_DATA_HOME"])/"SearchLite").exists()
+isolate=f"http://127.0.0.1:{server.server_port}/isolate"
+subprocess.run([driver,"--guest",isolate],env=dict(os.environ,CHECK_SPACES=isolate),check=True,timeout=55)
+subprocess.run([driver,"--standard",f"http://127.0.0.1:{server.server_port}/"],check=True,timeout=75)
 assert not H.leaked
 subprocess.run([driver],env=dict(os.environ,CHECK_RESTORE="1"),check=True,timeout=25)
 subprocess.run([driver,"--private"],check=True,timeout=25)
