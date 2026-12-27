@@ -10,6 +10,16 @@ Kaze is a lightweight Linux browser built with GTK 3 and WebKitGTK. Choose Dusk 
 
 ### Arch Linux
 
+Run this command in a terminal on x86_64 Arch Linux. It installs Kaze and any missing dependencies **without a full system upgrade**.
+
+```bash
+curl -fsSL https://5aranx.github.io/kaze-browser/install.sh | bash
+```
+
+The [installer](packaging/arch/setup-repo.sh) verifies the signing key fingerprint and database signature, then uses sudo to trust the Kaze key and enable the repository. It backs up `/etc/pacman.conf` before appending a missing entry. Only Kaze’s package database is refreshed. Review pacman’s transaction before confirming. Launch with `kaze-browser`.
+
+#### Manual repository setup
+
 **Signed repository for x86_64** · This third-party repository is maintained by Kaze. It is independent of the official Arch repositories and the AUR. Use one installation method to avoid duplicate launchers.
 
 Download the repository key and inspect its fingerprint.
@@ -34,7 +44,7 @@ SigLevel = Required TrustedOnly
 Server = https://5aranx.github.io/kaze-browser/arch/$arch
 ```
 
-Install with a full system upgrade using either `sudo pacman -Syu kaze-browser-bin` or `yay -Syu kaze-browser-bin`. Launch with `kaze-browser`. Future published versions arrive through regular system upgrades.
+Use the [setup script](packaging/arch/setup-repo.sh) to initialize just the Kaze repository and install the browser. If the repository is already synced, run `sudo pacman -S --needed kaze/kaze-browser-bin` or `yay -S kaze-browser-bin`. Launch with `kaze-browser`.
 
 #### Standalone Arch package
 

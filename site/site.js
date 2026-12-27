@@ -18,10 +18,11 @@ choices.forEach((d,i)=>d.querySelector('summary').onclick=e=>{
   choices.forEach(item=>item.open=item===d);
   show(i);
 });
-const copy=document.querySelector('#copy');
+document.querySelectorAll('.terminal button').forEach(copy=>{
 copy.onclick=async()=>{
-  const text=document.querySelector('#commands');
+  const text=copy.closest('.terminal').querySelector('code');
   try{await navigator.clipboard.writeText(text.textContent);copy.textContent='Copied'}
   catch{const range=document.createRange();range.selectNodeContents(text);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);copy.textContent=document.execCommand('copy')?'Copied':'Selected'}
   setTimeout(()=>copy.textContent='Copy',2000);
 };
+});

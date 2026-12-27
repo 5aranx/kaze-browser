@@ -85,3 +85,9 @@ nav.open{display:flex}
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}.cta{transition:none}}
 @media(max-height:730px) and (min-width:681px){.intro{top:15%}h1{font-size:min(8.4vw,12svh)}.intro p{margin:10px auto 20px}.meta{margin-top:9px}.intro .cta{padding:14px 24px}}
 @media(max-height:710px) and (max-width:680px){.intro{top:15%}.intro p{margin:10px auto 14px}.meta{margin-top:8px}}
+#install h3{margin:0 0 12px;font-size:1.25rem;letter-spacing:-.025em}
+.arch-install{padding-bottom:30px;margin-bottom:36px;border-bottom:1px solid #ccd6e0}
+.setup>div{min-width:0}
+.arch-install .terminal{padding:22px 94px 22px 22px}
+.arch-install pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.arch-install .terminal button{top:18px;bottom:auto}
