@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Install locally or atomically update the Kaze binary from a stable release."""
+import argparse
+import ctypes
+import fcntl
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import sys
+import tarfile
+import tempfile
+from urllib.request import Request, urlopen
+import zlib
+
+REPO = "5aranx/kaze-browser"
+ASSET = "Kaze-x86_64.tar.gz"
+LIMIT = 16 * 1024 * 1024
+HOME = Path.home()
+BIN = HOME / ".local/bin"
+DATA = Path(os.getenv("XDG_DATA_HOME") or HOME / ".local/share")
+UNITS = Path(os.getenv("XDG_CONFIG_HOME") or HOME / ".config") / "systemd/user"
+ROOT = DATA / "kaze/releases"
+LINK = BIN / "kaze"
+
+
+def version(value):
+    if not re.fullmatch(r"\d{1,6}\.\d{1,6}\.\d{1,6}", value, re.ASCII):
+        raise ValueError("Expected a stable release version")
+    return tuple(map(int, value.split(".")))
+
+
+def write(path, data, mode=0o644):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as staging:
+        tmp = Path(staging) / path.name
+        tmp.write_bytes(data)
+        tmp.chmod(mode)
+        tmp.replace(path)
+
+
+def current():
+    if LINK.is_symlink():
+        target = LINK.resolve(strict=True)
+        if target.parent == ROOT.resolve() and target.name.startswith("kaze-"):
+            return version(target.name[5:])
+    if LINK.exists() or LINK.is_symlink():
+        raise ValueError(f"Refusing to replace an unmanaged browser at {LINK}")
+    return None
+
+
+def activate(number, binary):
+    installed = current()
+    if installed and version(number) < installed:
+        raise ValueError("Refusing a downgrade")
+    version(number)
+    if binary[:6] != b"\x7fELF\x02\x01" or binary[18:20] != b"\x3e\x00":
+        raise ValueError("Expected an x86-64 Linux executable")
+    target = ROOT / ("kaze-" + number)
+    write(target, binary, 0o755)
+    # Existing processes keep their mapped executable until the next launch.
+    with tempfile.TemporaryDirectory(dir=BIN) as staging:
+        link = Path(staging) / "kaze"
+        link.symlink_to(target)
+        link.replace(LINK)
+    print(f"Kaze {number} is installed. Launch {LINK} to use it.")
+
+
+def install(source):
+    number = (source / "VERSION").read_text().strip()
+    installed = current()
+    if installed and version(number) < installed:
+        raise ValueError("Refusing a downgrade")
+    desktop = DATA / "applications/kaze.desktop"
+    helpers = ["kaze-update", "kaze-update-filters", "kaze-dns"]
+    units = [f"kaze-{name}.{kind}" for name in ("browser", "filters")
+             for kind in ("service", "timer")]
+    if not installed:
+        for path in [desktop, *(BIN / f for f in helpers), *(UNITS / f for f in units)]:
+            if path.exists() or path.is_symlink():
+                raise ValueError(f"Refusing to overwrite {path}")
+    if any(c in str(HOME) for c in '"$' + chr(96) + '\\\n\r'):
+        raise ValueError("Unsupported special character in home path")
+    executable = str(LINK).replace("%", "%%")
+    entry = f"""[Desktop Entry]
+Type=Application
+Name=Kaze
+GenericName=Web Browser
+Comment=Browse the web in Kaze
+Exec="{executable}" %u
+Icon=kaze
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+StartupWMClass=kaze
+"""
+    files = {name: (source / name).read_bytes() for name in helpers + units + ["kaze-icon.png", "kaze"]}
+    activate(number, files["kaze"])
+    for name in helpers:
+        write(BIN / name, files[name], 0o755)
+    for name in units:
+        write(UNITS / name, files[name])
+    write(DATA / "icons/hicolor/64x64/apps/kaze.png", files["kaze-icon.png"])
+    write(desktop, entry.encode())
+    print("Open Kaze from your application menu. To opt into automatic updates, run")
+    print("  systemctl --user daemon-reload")
+    print("  systemctl --user enable --now kaze-browser.timer kaze-filters.timer")
+
+
+def download(url, limit):
+    with urlopen(Request(url, headers={"User-Agent": "Kaze-Updater"}), timeout=30) as response:
+        if not response.url.startswith("https://"):
+            raise ValueError("Download redirected outside HTTPS")
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("Download too large")
+    return data
+
+
+def update():
+    installed = current()
+    if not installed:
+        raise ValueError("Run ./install.sh first")
+    release = json.loads(download(f"https://api.github.com/repos/{REPO}/releases/latest", 1048576))
+    tag = release["tag_name"]
+    if not tag.startswith("v") or release["draft"] or release["prerelease"]:
+        raise ValueError("Expected a published stable release")
+    if version(tag[1:]) <= installed:
+        print("No newer stable version.")
+        return
+    asset = next((a for a in release["assets"] if a["name"] == ASSET), None)
+    if not asset or not asset.get("digest"):
+        raise ValueError("Missing Linux release or SHA-256 digest")
+    data = download(f"https://github.com/{REPO}/releases/download/{tag}/{ASSET}", LIMIT)
+    if "sha256:" + hashlib.sha256(data).hexdigest() != asset["digest"]:
+        raise ValueError("GitHub asset digest mismatch")
+    decoder = zlib.decompressobj(31)
+    raw = decoder.decompress(data, LIMIT * 2)
+    if not decoder.eof:
+        raise ValueError("Oversized or truncated release")
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
+        def read(name):
+            member = archive.getmember("Kaze/" + name)
+            if not member.isfile() or member.size > LIMIT:
+                raise ValueError("Invalid release file")
+            return archive.extractfile(member).read()
+        if read("VERSION").decode().strip() != tag[1:]:
+            raise ValueError("Package version mismatch")
+        activate(tag[1:], read("kaze"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--install", action="store_true", help="Install the unpacked local release")
+    args = parser.parse_args()
+    if os.geteuid() == 0:
+        raise ValueError("Run as a regular user without sudo")
+    if platform.machine() != "x86_64":
+        raise ValueError("This build requires x86-64 Linux")
+    for lib in ("libgtk-3.so.0", "libjson-glib-1.0.so.0", "libwebkit2gtk-4.1.so.0"):
+        ctypes.CDLL(lib)
+    BIN.mkdir(parents=True, exist_ok=True)
+    ROOT.mkdir(parents=True, exist_ok=True)
+    with (ROOT / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if args.install:
+            install(Path(__file__).resolve().parent)
+        else:
+            update()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, KeyError, TypeError, tarfile.TarError, zlib.error) as exc:
+        sys.exit(f"Kaze update failed. {exc}")

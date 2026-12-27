@@ -57,7 +57,7 @@ if args.live:
             profile=Path(tempfile.mkdtemp(dir=temp))
             data=profile/"data"/"SearchLite"
             data.mkdir(parents=True)
-            (data/"session.ini").write_text(f"[window]\nliveLimit={limit}\n")
+            (data/"session.ini").write_text(f"[window]\nadaptive=false\nliveLimit={limit}\n")
             env=dict(os.environ,GTK_MODULES=str(module),KAZE_BENCH_DIR=str(profile),
                      XDG_DATA_HOME=str(data.parent),XDG_CACHE_HOME=str(profile/"cache"),
                      XDG_CONFIG_HOME=str(profile/"config"),GSETTINGS_BACKEND="memory")

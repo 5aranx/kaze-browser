@@ -2,7 +2,61 @@
 
 ![Kaze wind mark](kaze.svg)
 
-Run `./kaze` or `./kaze --private https://example.org` on x86-64 Linux. This preview uses the system GTK 3, JSON-GLib and WebKitGTK 4.1 (2.40 or newer). The runtime packages on Arch Linux are `gtk3`, `json-glib` and `webkit2gtk-4.1`. Other distributions may require a local build for glibc compatibility. The executable uses no Python interpreter. Keep your system WebKitGTK updated.
+Run `./kaze` or `./kaze --private https://example.org` on x86-64 Linux. Kaze uses the system GTK 3, JSON-GLib and WebKitGTK 4.1 (2.40 or newer). The runtime packages on Arch Linux are `gtk3`, `json-glib` and `webkit2gtk-4.1`. Other distributions may require a local build for glibc compatibility. The executable uses no Python interpreter. Keep your system WebKitGTK updated.
+
+## Version 1.0
+
+Run `./install.sh` for a desktop entry and a per-user executable in `~/.local/bin`. No root permissions are needed. The browser runs without Python. Installation and updates require Python 3.9 or newer.
+
+**Updates are optional.** Run `~/.local/bin/kaze-update` to check GitHub for stable releases. The updater checks the GitHub SHA-256 asset digest and package version, switches the executable atomically and keeps previous versions. It trusts GitHub over HTTPS and has no independent signing key. Restart Kaze to use the new version. Rerun the installer for new helpers. Update WebKitGTK through your distribution.
+
+For automatic browser and [EasyList updates](BLOCKING.md), enable either or both user timers.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now kaze-browser.timer kaze-filters.timer
+```
+
+To stop automatic checks, run `systemctl --user disable --now kaze-browser.timer kaze-filters.timer`.
+
+- **Ctrl+Shift+P** detaches the current tab into a floating window and focuses its main video. Close it or select the tab to return. Use a single pane. A compositor may tile the window, and embedded players or custom controls may show the full page.
+- **Password manager** opens an installed KeePassXC, Secrets, Bitwarden or 1Password application. Kaze does not read vault contents or autofill passwords.
+- **Settings** adjusts website and browser opacity independently on composited displays. Reduce motion turns off browser transitions.
+- **Customize Kaze** can sleep eligible tabs after 60 seconds of inactivity when available RAM falls below one sixth of total RAM. This option defaults on for new profiles. Kaze protects detected edits, active media and capture sessions. Save work before using unloading because detection cannot cover every web application.
+
+## 0.9.5 · YouTube player filtering
+
+With **Block ads and trackers** enabled, Kaze filters ad placements from YouTube's initial player data and subsequent player responses before playback. This replaces the skip and speed controls from 0.9.4. Reload open pages after changing the blocker or site exceptions. Ads embedded in the video stream or delivered through unsupported formats may still appear.
+
+## 0.9.3 · Transparent site corners
+
+Pages using Transparent Zen styles now show the window directly at all four corners. Split view checks the site on each side separately. Opaque pages and Home retain their rounded masks.
+
+## 0.9.2 · Website corners
+
+All four rounded corners now match the browser window opacity, including during toolbar animation.
+
+## 0.9.1 · Transparent Zen site styles
+
+Kaze embeds 27 site profiles from [Transparent Zen](https://github.com/frostybiscuit/transparent-zen/tree/2ad30bbba802f1b5c5b0db7d0a9807509f2d0e68) for sites including GitHub, YouTube, ChatGPT and Reddit. WebKit applies the matching CSS to the main page. The original MIT notice is in zen.h. No extension install or remote stylesheet download is required. Individual sites may change their layouts.
+
+Use Ctrl+, to set Browser opacity below 100% and enable **Make website backgrounds translucent**. A composited desktop is required. Other sites use the automatic fallback below.
+
+## 0.9.0 · Website transparency
+
+Kaze softens solid page backgrounds after loading, including large content wrappers. Images, videos and controls retain their own opacity. Open Settings with Ctrl+, and select **Keep [host] opaque** to restore a site's original appearance, or turn off **Make website backgrounds translucent** globally. Standard remembers both choices. Dynamic layouts and background images may remain opaque.
+
+## 0.8.9 · Transparent browser controls
+
+Open Settings with Ctrl+, and adjust Browser opacity from 35% to 100%. Both palettes default to 72% on composited displays. The toolbar and sidebar reveal the desktop, and pages can use a transparent background. Site-defined backgrounds and the Fuji artwork stay intact. Standard saves your preference. Choose 100% for solid controls.
+
+## 0.8.8 · Dusk and Mist
+
+Choose **Switch to Mist** or **Switch to Dusk** from the main menu. Dusk pairs a slate toolbar with a violet sidebar gradient. Mist uses pale blue and lavender. Existing dark and light preferences carry over.
+
+## 0.8.7 · Rounded sidebar icon
+
+The Wind mode icon mirrors the sidebar position. Peek uses a centered divider for split view.
 
 ## 0.8.4 · Centered address bar
 
@@ -106,7 +160,7 @@ Type an HTTP(S) address or submit a Google search. Address completion uses local
 | Ctrl+plus / Ctrl+minus / Ctrl+0 | Zoom in / out / reset |
 | Ctrl+Shift+N / Ctrl+Q | New private window / quit this window |
 
-**Background tabs stay live by default.** Restored and command-line tabs load when selected. Use the menu to pin a tab at the top of the sidebar. Memory saver unloads all other pages immediately and again each time you switch. Save your work first. Unloaded pages reopen from their URLs and can lose forms, media, scroll position and navigation history. Closing the browser saves tab addresses, titles, active position and pins. It does not save in-page state.
+**Background tabs.** Restored and command-line tabs load when selected. Use the menu to pin a tab at the top of the sidebar. Memory saver unloads eligible background pages immediately and again each time you switch. Save your work first. Unloaded pages reopen from their URLs and can lose forms, media, scroll position and navigation history. Closing the browser saves tab addresses, titles, active position and pins. It does not save in-page state.
 
 **New tabs** open from Ctrl+T or the plus button. The launcher highlights the first local suggestion. Use ↑ and ↓ to browse results, Enter to open the selection, or Escape to cancel. Type a URL or search to open it in a new tab. Tab switches to commands, including New blank tab for the Fuji home page. Drag the sidebar divider to resize it.
 

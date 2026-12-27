@@ -1,5 +1,6 @@
 // Integration driver linked to the same event loop as the browser, never shipped in the executable.
 #define ui_start start_browser
+#define KAZE_TEST_DRIVER
 #include "ui.c"
 #undef ui_start
 
@@ -25,6 +26,37 @@ static gboolean drive(gpointer unused) {
         switch(stage){
         case 0:
             if(g_strcmp0(title,"clean"))return TRUE;
+            g_assert(zen_profile("www.youtube.com") && zen_profile("music.youtube.com"));
+            g_assert(zen_profile("www.youtube.com")!=zen_profile("music.youtube.com"));
+            g_assert(zen_profile("en.wikipedia.org") && zen_profile("chatgpt.com"));
+            g_assert(!zen_profile("fakechatgpt.com") && !zen_profile("github.com.example"));
+            zen_sheet(view,"127.0.0.1",zen_profile("www.youtube.com"));
+            wk.web_view_evaluate_javascript(view,
+                "const probe=document.body.appendChild(document.createElement('ytd-app'));"
+                "probe.style.background='red';"
+                "document.title=getComputedStyle(probe).backgroundColor",
+                -1,"zen-test",NULL,NULL,NULL,NULL);
+            stage=100;
+            return TRUE;
+        case 100:
+            if(g_strcmp0(title,"clean")==0)return TRUE;
+            g_assert_cmpstr(title,==,"rgba(0, 0, 0, 0)");
+            zen_sheet(view,NULL,NULL);
+            wk.web_view_evaluate_javascript(view,
+                "document.title='restored '+getComputedStyle(document.querySelector('ytd-app')).backgroundColor",
+                -1,"zen-test",NULL,NULL,NULL,NULL);
+            stage=101;
+            return TRUE;
+        case 101:
+            if(!g_strcmp0(title,"rgba(0, 0, 0, 0)"))return TRUE;
+            g_assert_cmpstr(title,==,"restored rgb(255, 0, 0)");
+            g_print("YouTube transparency and restoration OK\n");
+            float_video();
+            g_assert(floating_view==view && gtk_widget_get_toplevel(GTK_WIDGET(view))==floating_window);
+            return_video();
+            g_assert(!floating_view && gtk_widget_get_parent(GTK_WIDGET(view))==page);
+            g_print("Floating player window and return OK\n");
+            stage=0;
             original=context;
             g_ptr_array_add(spaces,g_strdup("◇ Research"));
             gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(space_picker),"◇ Research");
@@ -48,6 +80,16 @@ static gboolean drive(gpointer unused) {
         case 4:
             if(g_strcmp0(title,"same"))return TRUE;
             g_assert(recorded==4);
+            g_assert(views->pdata[0] && views->pdata[0]!=view);
+            g_object_set_data(G_OBJECT(views->pdata[0]),"draft",GINT_TO_POINTER(1));
+            feather=TRUE;sleep_idle(NULL);
+            g_assert(views->pdata[0]);
+            g_object_set_data(G_OBJECT(views->pdata[0]),"draft",NULL);
+            g_object_set_data(G_OBJECT(views->pdata[0]),"media",GINT_TO_POINTER(1));
+            suspend_others();
+            g_assert(views->pdata[0]);
+            g_object_set_data(G_OBJECT(views->pdata[0]),"media",NULL);
+            g_print("Background draft and media protection OK\n");
             feather=TRUE;sleep_idle(NULL);
             g_assert(!views->pdata[0]);
             send_event(30);break;
@@ -123,7 +165,7 @@ static gboolean drive(gpointer unused) {
     if (private_mode) {
         g_assert(gtk_widget_get_visible(home) && landscape);
         if (g_getenv("KAZE_PREVIEW")) {
-            cairo_surface_t *shot = cairo_image_surface_create(CAIRO_FORMAT_RGB24,
+            cairo_surface_t *shot = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
                 gtk_widget_get_allocated_width(window),gtk_widget_get_allocated_height(window));
             cairo_t *cr = cairo_create(shot);
             gtk_widget_draw(window,cr);
@@ -360,22 +402,25 @@ static void check_toolbar_frames(GdkFrameClock *clock,gpointer data) {
     if(!gtk_widget_get_mapped(content_frame))return;
     if(curve==0)return;
     int offset=exposed_top();
-    for(int i=0;i<2;i++){
+    for(int i=0;i<4;i++){
+        int start=i<2?offset:0;
         int x,y;
         g_assert(gtk_widget_translate_coordinates(corners[i],content_frame,0,0,&x,&y));
-        g_assert_cmpint(y,==,0);
+        g_assert_cmpint(y,==,i<2?0:gtk_widget_get_allocated_height(content_frame)-curve);
         cairo_surface_t *sample=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,curve,offset+curve+1);
         cairo_t *cr=cairo_create(sample);
         paint_corner(corners[i],cr,GINT_TO_POINTER(i));
         cairo_destroy(cr);
         cairo_surface_flush(sample);
         guint32 *pixels=(guint32 *)cairo_image_surface_get_data(sample);
-        int column=i?curve-1:0;
-        g_assert_cmpuint(pixels[offset*curve+column]>>24,==,255);
-        if(offset)g_assert_cmpuint(pixels[(offset-1)*curve+column]>>24,==,0);
-        g_assert_cmpuint(pixels[(offset+curve)*curve+column]>>24,==,0);
+        int column=(i&1)?curve-1:0;
+        int row=i<2?start:curve-1;
+        int expected=glass_enabled()?(chrome_opacity*255+50)/100:255;
+        g_assert_cmpint(ABS((int)(pixels[row*curve+column]>>24)-expected),<=,1);
+        if(start)g_assert_cmpuint(pixels[(start-1)*curve+column]>>24,==,0);
+        g_assert_cmpuint(pixels[(start+curve)*curve+column]>>24,==,0);
         cairo_surface_destroy(sample);
-        g_assert_cmpint(x,==,i?gtk_widget_get_allocated_width(content_frame)-gtk_widget_get_allocated_width(corners[i]):0);
+        g_assert_cmpint(x,==,(i&1)?gtk_widget_get_allocated_width(content_frame)-curve:0);
     }
     (*frames)++;
 }

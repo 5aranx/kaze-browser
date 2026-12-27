@@ -46,7 +46,12 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path=="/isolate":
             self.wfile.write(b"""<script>
             const cookie=document.cookie.includes('isolate=1'),stored=localStorage.getItem('isolate')==='1';
-            document.title=cookie===stored?(cookie?'same':'clean'):'leak';
+            var ytInitialPlayerResponse={adPlacements:[1],playerAds:[2],adSlots:[3],streamingData:{url:'ok'}};
+            const next=JSON.parse('[{"playerResponse":{"adSlots":[4],"videoDetails":{"title":"ok"}}}]')[0].playerResponse;
+            const p=ytInitialPlayerResponse;
+            document.title=cookie===stored && !p.adPlacements && !p.playerAds && !p.adSlots &&
+              p.streamingData.url==='ok' && !next.adSlots && next.videoDetails.title==='ok'
+              ?(cookie?'same':'clean'):'leak';
             document.cookie='isolate=1';localStorage.setItem('isolate','1');
             </script>""")
             return

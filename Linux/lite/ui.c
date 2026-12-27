@@ -44,6 +44,8 @@ static void open_url(const char *url) {
 #include "filters.h"
 #include "privacy.h"
 #include "sidebar.h"
+#include "zen.h"
+static void page_background(WebKitWebView *web);
 static GtkWidget *star, *findbar, *query;
 static void refresh_scripts(void) {
     for (guint i = 0; i < views->len; i++) {
@@ -52,7 +54,10 @@ static void refresh_scripts(void) {
             continue;
         WebKitUserContentManager *m = wk.web_view_get_user_content_manager(w);
         wk.user_content_manager_remove_all_scripts(m);
+        youtube_script(m);
         wk.user_content_manager_remove_all_style_sheets(m);
+        g_object_set_data(G_OBJECT(w),"zen-sheet",NULL);
+        page_background(w);
         media_script(m);
         privacy_script(m);
         extensions_apply(m);
@@ -105,6 +110,85 @@ static void find_text(GtkWidget *e, gpointer data) {
             f, text, WEBKIT_FIND_OPTIONS_CASE_INSENSITIVE | WEBKIT_FIND_OPTIONS_WRAP_AROUND, 1000);
 }
 static GtkWidget *menu_popup, *content_frame;
+static const char *theme_switch_label(void) {
+    return light ? "Switch to Dusk" : "Switch to Mist";
+}
+static gboolean supports_glass(void) {
+    return rgba_available && gdk_screen_is_composited(gtk_widget_get_screen(window));
+}
+static gboolean glass_enabled(void) {
+    return chrome_opacity<100 && supports_glass();
+}
+static int website_opacity;
+static gboolean website_glass(void) {
+    return transparent_sites && website_opacity<100 && supports_glass();
+}
+static void zen_sheet(WebKitWebView *web,const char *host,const char *css) {
+    GObject *obj=G_OBJECT(web);
+    WebKitUserStyleSheet *old=g_object_get_data(obj,"zen-sheet");
+    if(old && css && !g_strcmp0(host,g_object_get_data(obj,"zen-host")))return;
+    WebKitUserContentManager *manager=wk.web_view_get_user_content_manager(web);
+    if(old){
+        wk.user_content_manager_remove_style_sheet(manager,old);
+        g_object_set_data(obj,"zen-sheet",NULL);
+    }
+    if(!css)return;
+    g_autofree char *pattern=g_strdup_printf("*://%s/*",host);
+    const char *allow[]={pattern,NULL};
+    g_autofree char *style=g_strconcat(zen_variables,css,NULL);
+    WebKitUserStyleSheet *sheet=wk.user_style_sheet_new(style,
+        WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,WEBKIT_USER_STYLE_LEVEL_USER,allow,NULL);
+    wk.user_content_manager_add_style_sheet(manager,sheet);
+    g_object_set_data_full(obj,"zen-sheet",sheet,(GDestroyNotify)wk.user_style_sheet_unref);
+    g_object_set_data_full(obj,"zen-host",g_strdup(host),g_free);
+}
+static void page_background(WebKitWebView *web) {
+    g_autofree char *host=site_host(web);
+    gboolean enabled=website_glass() && host &&
+        !g_hash_table_contains(solid_hosts,host);
+    GdkRGBA color={1,1,1,enabled?0:1};
+    wk.web_view_set_background_color(web,&color);
+    const char *profile=enabled?zen_profile(host):NULL;
+    zen_sheet(web,host,profile);
+    if(content_frame && (web==view || web==companion))
+        gtk_widget_queue_draw(content_frame);
+    if(!host || profile)return;
+    // Only change large page surfaces. Preserve media, controls and text opacity.
+    const char *reset="globalThis.kazeRestore?.();";
+    // Only tint a complete document. Applying the fallback to the partially
+    // parsed page can leave a second translucent background below the page.
+    g_autofree char *script=g_strdup_printf(
+        "(()=>{globalThis.kazeRestore?.();if(!document.body||document.readyState!=='complete')return;"
+        "const saved=[],root=document.documentElement,body=document.body;"
+        "function tint(el,value){const s=el.style;"
+        "const old=s.backgroundColor,p=s.getPropertyPriority('background-color');"
+        "s.setProperty('background-color',value,'important');"
+        "saved.push([s,old,p,s.backgroundColor])}"
+        "globalThis.kazeRestore=()=>{for(const [s,v,p,a] of saved)"
+        "if(s.backgroundColor===a)s.setProperty('background-color',v,p);"
+        "delete globalThis.kazeRestore};"
+        "let base=null;const layers=[];"
+        "function visit(el,depth){if(depth>6||layers.length>=24)return;"
+        "const css=getComputedStyle(el);"
+        "if(css.backgroundImage!=='none'||css.position==='fixed'||css.position==='sticky')return;"
+        "const c=css.backgroundColor;"
+        "if(c.startsWith('rgb(')){base=c;layers.push(el)}"
+        "if(el===root){visit(body,1);return}"
+        "for(const child of Array.from(el.children).slice(0,24)){"
+        "if(!child.matches('div,main,section,article,ytd-app,ytd-page-manager,ytd-browse,shreddit-app'))continue;"
+        "const r=child.getBoundingClientRect();"
+        "if(r.width>=innerWidth*.60&&r.height>=innerHeight*.65)visit(child,depth+1)}}"
+        "visit(root,0);"
+        "if(!base)base=getComputedStyle(body).colorScheme==='dark'?'rgb(25, 27, 35)':'rgb(255, 255, 255)';"
+        "const target=layers.at(-1)||root;"
+        "for(const el of layers)if(el!==target)tint(el,'transparent');"
+        "tint(target,base.replace('rgb(','rgba(').replace(')',','+(%d/100)+')'));})();",
+        website_opacity);
+    wk.web_view_evaluate_javascript(web,enabled?script:reset,-1,"kaze-glass",NULL,NULL,NULL,NULL);
+}
+static void page_glass_load(WebKitWebView *web,WebKitLoadEvent stage,gpointer unused){
+    if(stage==WEBKIT_LOAD_COMMITTED || stage==WEBKIT_LOAD_FINISHED)page_background(web);
+}
 static void apply_palette(void) {
     static GtkCssProvider *provider;
     if (!provider) {
@@ -112,50 +196,76 @@ static void apply_palette(void) {
         gtk_style_context_add_provider_for_screen(gtk_widget_get_screen(window),
             GTK_STYLE_PROVIDER(provider),GTK_STYLE_PROVIDER_PRIORITY_APPLICATION+1);
     }
+    char opacity[G_ASCII_DTOSTR_BUF_SIZE];
+    g_ascii_dtostr(opacity,sizeof opacity,glass_enabled()?chrome_opacity/100.:1.);
     g_autofree char *css=g_strconcat(light ?
-        "@define-color bg #F6F4EE; @define-color fg #000000;" :
-        "@define-color bg #000000; @define-color fg #F6F4EE;",
+        "@define-color bg #dce5ef; @define-color fg #25334b; @define-color tint #d7cdec;"
+        "@define-color field #f4f8ff; @define-color selected #ffffff; @define-color accent #5450a3;"
+        "@define-color muted #53617a;" :
+        "@define-color bg #23283b; @define-color fg #eef0fc; @define-color tint #403656;"
+        "@define-color field #333a51; @define-color selected #494f71; @define-color accent #c1bcff;"
+        "@define-color muted #c0c7df;",
+        "@define-color line alpha(@fg,0.14); @define-color hover alpha(@accent,0.14);"
         "window,dialog,menu,popover,treeview,list,viewport,toolbar,headerbar,#kaze-tabs,#kaze-top,#kaze-toolbar,drawingarea "
         "{background:@bg;color:@fg;box-shadow:none;}"
         "label,image {color:inherit;text-shadow:none;-gtk-icon-shadow:none;}"
         "button,entry,menuitem,row {background:@bg;color:@fg;border:0;box-shadow:none;text-shadow:none;"
         "border-radius:22px;transition:background-color 150ms ease-out,color 150ms ease-out,box-shadow 150ms ease-out;}"
-        "entry {caret-color:@fg;border:1px solid @fg;}"
-        "entry placeholder {color:@fg;}"
-        "entry:focus {box-shadow:inset 0 0 0 1px @fg;}"
-        "selection,treeview:selected,menuitem:hover,row:selected,button.current,button:checked {background:@fg;color:@bg;}"
-        "button:hover,row:hover {box-shadow:inset 0 0 0 1px @fg;}"
-        "button.current:hover {box-shadow:none;}"
-        "menu {padding:8px;border-radius:20px;border:1px solid @fg;} menuitem {padding:9px 14px;}"
+        "entry {background:@field;caret-color:@accent;border:1px solid @line;}"
+        "entry placeholder {color:@muted;}"
+        "entry:focus {box-shadow:inset 0 0 0 1px @accent;}"
+        "selection {background:@accent;color:@bg;}"
+        "treeview:selected,menuitem:hover,row:selected,button.current,button:checked {background:@selected;color:@fg;}"
+        "button:hover,row:hover {background:@hover;}"
+        "menu {padding:8px;border-radius:20px;border:1px solid @line;} menuitem {padding:9px 14px;}"
         "#kaze-top {padding:6px 10px;}"
         "#kaze-top button {padding:3px;min-height:26px;min-width:26px;border-radius:50%;}"
-        "#kaze-address {border:1px solid @fg;border-radius:17px;padding:0 4px;}"
+        "#kaze-address {background:@field;border:1px solid @line;border-radius:17px;padding:0 4px;}"
+        "#kaze-address button,#kaze-address entry {background:transparent;}"
+        "#kaze-address button:hover {background:@hover;}"
         "#kaze-address entry {min-height:30px;padding:0 9px;border:0;box-shadow:none;}"
         "#kaze-tabs button {padding:5px 9px;min-height:24px;min-width:24px;border-radius:17px;}"
         "#kaze-tabs .tile {font-weight:bold;border:0;box-shadow:none;}"
-        "#kaze-tabs #new-tab {border:1px solid @fg;padding:4px 8px;}"
+        "#kaze-tabs {background:linear-gradient(to bottom,@bg,@tint 68%,@bg);}"
+        "#kaze-tabs button:not(:hover):not(.current):not(:checked) {background:transparent;}"
+        "#kaze-tabs #new-tab {border:1px solid @line;padding:4px 8px;}"
         "#kaze-tabs viewport,#kaze-tabs scrolledwindow {background:transparent;}"
-        "#kaze-tabs.floating {border-radius:24px;padding:6px 0 16px;border:1px solid @fg;}"
-        "#kaze-menu {background:@bg;border:1px solid @fg;border-radius:24px;padding:8px;box-shadow:none;}"
+        "#kaze-tabs.floating {border-radius:24px;padding:6px 0 16px;border:1px solid @line;}"
+        "#kaze-menu {background:@bg;border:1px solid @line;border-radius:24px;padding:8px;box-shadow:none;}"
         "#kaze-menu button {padding:8px 14px;border-radius:18px;}"
         "#kaze-menu button label {padding:0 4px;}"
-        "#kaze-tabs button.current {font-weight:600;}"
+        "#kaze-tabs button.current {background:@selected;font-weight:600;box-shadow:0 2px 5px alpha(#141b36,0.12);}"
+        "#kaze-tabs button.current .tile {color:@accent;}"
         "#kaze-split > separator {min-width:6px;background:@bg;box-shadow:none;}"
-        "#kaze-split > separator:hover {background:@fg;border-radius:3px;}"
+        "#kaze-split > separator:hover {background:@accent;border-radius:3px;}"
         "#kaze-corner {background:transparent;}"
         "#kaze-shade {background:alpha(@bg,0.72);}"
-        "#kaze-launch {background:@bg;color:@fg;border:1px solid @fg;padding:16px;border-radius:30px;}"
+        "#kaze-launch {background:@bg;color:@fg;border:1px solid @line;padding:16px;border-radius:30px;}"
         "#kaze-launch entry {font-size:18px;padding:10px 14px;border:0;box-shadow:none;}"
-        "#kaze-launch list {border-top:1px solid @fg;padding-top:6px;}"
+        "#kaze-launch list {border-top:1px solid @line;padding-top:6px;}"
         "#kaze-launch row {padding:11px 16px;border-radius:20px;}"
         "#kaze-launch > label {font-size:12px;}"
-        "#kaze-home label {color:#000000;}"
-        "#kaze-home entry {border-radius:32px;}"
-        "#kaze-home button:hover {background:@fg;color:@bg;}"
-        "scrollbar,scrollbar trough {background:@bg;} scrollbar slider {background:@fg;}",NULL);
+        "#kaze-home label {color:#26344b;}"
+        "#kaze-home entry,#kaze-home button {background:alpha(@field,0.96);box-shadow:0 3px 12px alpha(#182037,0.15);}"
+        "#kaze-home entry:focus {border-color:@accent;}"
+        "#kaze-home button:hover {background:@selected;color:@accent;}"
+        "scrollbar,scrollbar trough {background:transparent;} scrollbar slider {background:alpha(@fg,0.35);}"
+        "window#kaze-window {background:alpha(@bg,",opacity,");}"
+        "#kaze-toolbar,#kaze-top,#kaze-split > separator {background:transparent;}"
+        "#kaze-toolbar button:not(:hover):not(:checked) {background:transparent;}"
+        "#kaze-tabs {background:linear-gradient(to bottom,transparent,alpha(@tint,0.46) 65%,transparent);}"
+        "#kaze-tabs.floating,#kaze-floating-top {background:alpha(@bg,",glass_enabled()?"0.94":"1",");}"
+        "#kaze-address {background:alpha(@field,0.78);}"
+        "#kaze-tabs button.current {background:alpha(@selected,0.86);}"
+        "#kaze-split > separator:hover {background:@accent;}",NULL);
     g_autoptr(GError) error=NULL;
     if (!gtk_css_provider_load_from_data(provider,css,-1,&error)) g_warning("%s",error->message);
     gtk_widget_queue_draw(window);
+    for(guint i=0;i<views->len;i++)
+        if(views->pdata[i])page_background(views->pdata[i]);
+}
+static void compositor_changed(GtkWidget *widget,gpointer unused) {
+    apply_palette();
 }
 static GtkWidget *theme_item,*block_item,*space_picker,*split_item;
 static gboolean pair_next;
@@ -167,7 +277,9 @@ static void transfer_page(GtkWidget *child,GtkWidget *parent) {
     gtk_widget_show(child);
     g_object_unref(child);
 }
+#include "tools.h"
 static void open_pair(void) {
+    return_video();
     int width=gtk_widget_get_allocated_width(panes);
     gtk_widget_show(side_page);
     transfer_page(GTK_WIDGET(view),side_page);
@@ -201,12 +313,14 @@ static void action(GtkWidget *widget, gpointer data) {
     case 22:case 23:case 24:case 25:case 26:case 27:case 28:case 29:case 35:
         advanced_action(n);break;
     case 36: show_commands();break;
+    case 37: float_video();break;
+    case 38: open_vault();break;
     case 19: show_settings(); break;
     case 20: toggle_pair(); break;
     case 18:
         light=!light;
         apply_palette();
-        gtk_button_set_label(GTK_BUTTON(widget),light ? "Use AMOLED black" : "Use off-white");
+        gtk_button_set_label(GTK_BUTTON(widget),theme_switch_label());
         session_save();
         break;
     case 1:
@@ -260,7 +374,7 @@ static void action(GtkWidget *widget, gpointer data) {
             GtkWidget *confirm = gtk_message_dialog_new(
                 GTK_WINDOW(window), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING,
                 GTK_BUTTONS_OK_CANCEL,
-                "Unload background pages now and when switching tabs? Unsaved changes and playback will be lost.");
+                "Unload idle background tabs when switching? Kaze protects detected edits and media, but other page state may be lost.");
             int response = gtk_dialog_run(GTK_DIALOG(confirm));
             gtk_widget_destroy(confirm);
             if (response != GTK_RESPONSE_OK) {
@@ -274,6 +388,7 @@ static void action(GtkWidget *widget, gpointer data) {
         break;
     case 14:
         shield = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(widget));
+        refresh_scripts();
         if (context)
             prepare_filter();
         for (guint i = 0; i < views->len; i++)
@@ -323,7 +438,7 @@ static void add_menu(GtkWidget *bar) {
     gtk_container_add(GTK_CONTAINER(menu_popup),menu_scroll);
     gtk_container_add(GTK_CONTAINER(menu_scroll),menu);
     gtk_widget_show_all(menu_scroll);
-    menu_item(menu,light ? "Use AMOLED black" : "Use off-white",18);
+    menu_item(menu,theme_switch_label(),18);
     menu_item(menu,"Privacy and windows",21);
     menu_item(menu,"Kaze Command    Ctrl+K",36);
     menu_item(menu,"Customize Kaze",35);
@@ -331,6 +446,8 @@ static void add_menu(GtkWidget *bar) {
     menu_item(menu,"New workspace",23);
     menu_item(menu,"Settings    Ctrl+,",19);
     menu_item(menu,"Split with next tab",20);
+    menu_item(menu,"Picture in picture    Ctrl+Shift+P",37);
+    menu_item(menu,"Password manager",38);
     menu_item(menu, "New guest window    Ctrl+Shift+N", 9);
     menu_item(menu, "Pin / unpin tab", 6);
     menu_item(menu, "Reopen tab    Ctrl+Shift+T", 7);
@@ -677,6 +794,10 @@ static void toggle_tabs(GtkButton *, gpointer);
 static void toggle_hide(GtkButton *, gpointer);
 static gboolean key(GtkWidget *w, GdkEventKey *e, gpointer data) {
     guint k = gdk_keyval_to_lower(e->keyval);
+    if(k==GDK_KEY_p && (e->state&gtk_accelerator_get_default_mod_mask())==(GDK_CONTROL_MASK|GDK_SHIFT_MASK)){
+        float_video();
+        return TRUE;
+    }
     if(preview){
         if(k==GDK_KEY_Escape || (k==GDK_KEY_w && (e->state&GDK_CONTROL_MASK))){
             finish_peek(NULL,NULL);
@@ -805,8 +926,40 @@ static gboolean key(GtkWidget *w, GdkEventKey *e, gpointer data) {
         return FALSE;
     return TRUE;
 }
+static GtkWidget *rail_symbol;
+static gboolean draw_layout(GtkWidget *icon, cairo_t *cr, gpointer data) {
+    GdkRGBA ink;
+    GtkWidget *button = gtk_widget_get_parent(icon);
+    gtk_style_context_get_color(gtk_widget_get_style_context(button),
+                                gtk_widget_get_state_flags(button), &ink);
+    gdk_cairo_set_source_rgba(cr, &ink);
+    cairo_translate(cr, (gtk_widget_get_allocated_width(icon)-18)/2,
+                        (gtk_widget_get_allocated_height(icon)-18)/2);
+    cairo_set_line_width(cr, 1.6);
+    cairo_arc(cr, 13.5, 5.5, 3.5, -G_PI_2, 0);
+    cairo_arc(cr, 13.5, 12.5, 3.5, 0, G_PI_2);
+    cairo_arc(cr, 4.5, 12.5, 3.5, G_PI_2, G_PI);
+    cairo_arc(cr, 4.5, 5.5, 3.5, G_PI, 3*G_PI_2);
+    cairo_close_path(cr);
+    double divider = icon == rail_symbol ? (right_rail ? 11.5 : 6.5) : 9;
+    cairo_move_to(cr, divider, 2);
+    cairo_line_to(cr, divider, 16);
+    cairo_stroke(cr);
+    return TRUE;
+}
 static void tool(GtkWidget *bar, const char *icon, const char *tip, GCallback cb, int id) {
-    GtkWidget *b = gtk_button_new_from_icon_name(icon, GTK_ICON_SIZE_MENU);
+    GtkWidget *b;
+    if (g_str_equal(icon,"kaze-sidebar") || g_str_equal(icon,"kaze-split")) {
+        b = gtk_button_new();
+        GtkWidget *symbol = gtk_drawing_area_new();
+        if (g_str_equal(icon,"kaze-sidebar")) rail_symbol = symbol;
+        gtk_widget_set_size_request(symbol,18,18);
+        gtk_widget_set_halign(symbol,GTK_ALIGN_CENTER);
+        gtk_widget_set_valign(symbol,GTK_ALIGN_CENTER);
+        g_signal_connect(symbol,"draw",G_CALLBACK(draw_layout),NULL);
+        gtk_container_add(GTK_CONTAINER(b),symbol);
+        atk_object_set_name(gtk_widget_get_accessible(b),tip);
+    } else b = gtk_button_new_from_icon_name(icon, GTK_ICON_SIZE_MENU);
     gtk_widget_set_tooltip_text(b, tip);
     gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
     g_signal_connect(b, "clicked", cb, GINT_TO_POINTER(id));
@@ -830,22 +983,28 @@ static void sync_title(GtkWidget *button, gpointer unused) {
     }
 }
 static int slide_from,slide_to;
-static gint64 slide_start;
+static gint64 slide_start,slide_duration;
 static gboolean slide_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
-    double t=CLAMP((gdk_frame_clock_get_frame_time(clock)-slide_start)/(2100.*speed),0.,1.);
+    double t=CLAMP((gdk_frame_clock_get_frame_time(clock)-slide_start)/(double)slide_duration,0.,1.);
     double ease=t*t*(3-2*t);
-    gtk_paned_set_position(GTK_PANED(split),(int)(slide_from+(slide_to-slide_from)*ease+.5));
+    int width=(int)(slide_from+(slide_to-slide_from)*ease+.5);
+    if(width!=gtk_paned_get_position(GTK_PANED(split)))
+        gtk_paned_set_position(GTK_PANED(split),width);
     if (t<1) return G_SOURCE_CONTINUE;
     slide_tick=0;
     gtk_widget_set_opacity(space_picker,1);
+    gtk_widget_set_opacity(new_button,1);
     gtk_container_foreach(GTK_CONTAINER(rows),sync_title,NULL);
     if (recorded) session_save();
     return G_SOURCE_REMOVE;
 }
 static void stop_slide(void) {
-    if (slide_tick) gtk_widget_remove_tick_callback(split,slide_tick);
+    if (!slide_tick)return;
+    gtk_widget_remove_tick_callback(split,slide_tick);
     slide_tick=0;
     gtk_widget_set_opacity(space_picker,1);
+    gtk_widget_set_opacity(new_button,1);
+    gtk_container_foreach(GTK_CONTAINER(rows),sync_title,NULL);
 }
 static gboolean grab_divider(GtkWidget *widget,GdkEventButton *event,gpointer unused) {
     stop_slide();
@@ -860,7 +1019,10 @@ static void resize_tabs(GObject *obj, GParamSpec *spec, gpointer unused) {
     compact = width < 140;
     gtk_widget_set_visible(new_button,!compact);
     gtk_widget_set_visible(space_picker,!compact);
-    gtk_widget_set_opacity(space_picker,slide_tick ? CLAMP((width-140)/60.,0.,1.) : 1);
+    double alpha=slide_tick ? CLAMP((width-140)/60.,0.,1.) : 1;
+    gtk_widget_set_opacity(space_picker,alpha);
+    gtk_widget_set_opacity(new_button,alpha);
+    if(old==compact && (!slide_tick || compact))return;
     gtk_container_foreach(GTK_CONTAINER(rows), sync_title, NULL);
     if (old==compact) return;
     if (closed_folders) send_event(4);
@@ -915,14 +1077,18 @@ static void toggle_tabs(GtkButton *button, gpointer unused) {
         return;
     }
     gboolean expand=slide_tick ? slide_to==60 : compact;
-    stop_slide();
     slide_from=gtk_paned_get_position(GTK_PANED(split));
     slide_to=expand ? expanded_width : 60;
-    if (motion_enabled() && gtk_widget_get_mapped(split)) {
+    if (slide_from!=slide_to && motion_enabled() && gtk_widget_get_mapped(split)) {
+        // A direction reversal only has to travel the remaining distance.
+        double distance=abs(slide_to-slide_from)/(double)MAX(1,expanded_width-60);
+        slide_duration=(gint64)(2100.*speed*CLAMP(distance,.35,1.));
         slide_start=g_get_monotonic_time();
-        slide_tick=gtk_widget_add_tick_callback(split,slide_frame,NULL,NULL);
+        // Reverse in place so labels and controls retain the last frame's alpha.
+        if(!slide_tick)slide_tick=gtk_widget_add_tick_callback(split,slide_frame,NULL,NULL);
         return;
     }
+    stop_slide();
     gtk_paned_set_position(GTK_PANED(split),slide_to);
     if (recorded) session_save();
 }
@@ -946,20 +1112,51 @@ static void toolbar_allocated(GtkWidget *widget,GtkAllocation *bounds,gpointer u
 }
 static gboolean paint_corner(GtkWidget *widget,cairo_t *cr,gpointer data) {
     int corner=GPOINTER_TO_INT(data);
+    // A clear site already reveals the window. Painting a second surface
+    // over it leaves a visible wedge on composited desktops.
+    WebKitWebView *pane=view;
+    if(companion && view) {
+        gboolean left=gtk_widget_get_parent(GTK_WIDGET(view))==side_page;
+        if(left==(corner&1))pane=companion;
+    }
+    if(pane && gtk_widget_get_visible(GTK_WIDGET(pane)) &&
+       g_object_get_data(G_OBJECT(pane),"zen-sheet"))return FALSE;
     double r=gtk_widget_get_allocated_width(widget);
     if (corner<2) cairo_translate(cr,0,exposed_top());
     if (corner&1) { cairo_translate(cr,r,0); cairo_scale(cr,-1,1); }
     if (corner&2) { cairo_translate(cr,0,r); cairo_scale(cr,1,-1); }
-    if (light) cairo_set_source_rgb(cr,246./255,244./255,238./255);
-    else cairo_set_source_rgb(cr,0,0,0);
+    GdkRGBA chrome;
+    if (!gtk_style_context_lookup_color(gtk_widget_get_style_context(widget),"bg",&chrome))
+        return FALSE;
+    // Replace the page pixels with the same translucent surface as the
+    // window. Blending over the page would leave darker curved wedges.
+    chrome.alpha=glass_enabled()?chrome_opacity/100.:1.;
+    cairo_set_operator(cr,CAIRO_OPERATOR_SOURCE);
+    gdk_cairo_set_source_rgba(cr,&chrome);
     cairo_move_to(cr,0,0);
     cairo_arc(cr,r,r,r,G_PI,1.5*G_PI);
     cairo_close_path(cr);
     cairo_fill(cr);
     return FALSE;
 }
+// Replace the backing surface instead of fading WebKit. Text and video stay
+// opaque, and an opaque toolbar can coexist with a translucent website.
+static gboolean paint_website_backing(GtkWidget *frame,cairo_t *cr,gpointer data) {
+    if(!view || website_opacity==chrome_opacity || !website_glass())return FALSE;
+    GdkRGBA bg;
+    if(!gtk_style_context_lookup_color(gtk_widget_get_style_context(frame),"bg",&bg))return FALSE;
+    bg.alpha=website_opacity/100.;
+    cairo_save(cr);
+    cairo_set_operator(cr,CAIRO_OPERATOR_SOURCE);
+    gdk_cairo_set_source_rgba(cr,&bg);
+    cairo_rectangle(cr,0,0,gtk_widget_get_allocated_width(frame),gtk_widget_get_allocated_height(frame));
+    cairo_fill(cr);
+    cairo_restore(cr);
+    return FALSE;
+}
 static GtkWidget *page_frame(void) {
     GtkWidget *frame=gtk_overlay_new();
+    g_signal_connect(frame,"draw",G_CALLBACK(paint_website_backing),NULL);
     panes=gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_widget_set_name(panes,"kaze-split");
     gtk_paned_set_wide_handle(GTK_PANED(panes),TRUE);
@@ -1010,8 +1207,16 @@ void ui_start(int priv) {
     gtk_init(NULL, NULL);
     install_icon();
     session_init();
+    website_opacity=g_key_file_has_key(session,"window","websiteOpacity",NULL)
+        ? CLAMP(g_key_file_get_integer(session,"window","websiteOpacity",NULL),35,100)
+        : chrome_opacity;
     extensions_init();
     window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_widget_set_name(window,"kaze-window");
+    GdkVisual *visual=gdk_screen_get_rgba_visual(gtk_widget_get_screen(window));
+    rgba_available=visual!=NULL;
+    if(visual)gtk_widget_set_visual(window,visual);
+    g_signal_connect(window,"composited-changed",G_CALLBACK(compositor_changed),NULL);
     gtk_window_set_default_size(GTK_WINDOW(window), 1100, 720);
     gtk_window_set_title(GTK_WINDOW(window), ghost ? "Kaze — Ghost" : private_mode ? "Kaze — Guest" : "Kaze");
     g_signal_connect(window, "delete-event", G_CALLBACK(prevent_quit), NULL);
@@ -1046,7 +1251,7 @@ void ui_start(int priv) {
     g_object_unref(wings);
     gtk_box_pack_start(GTK_BOX(bar),left,FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(bar),right,FALSE,FALSE,0);
-    tool(left, "view-dual-symbolic", "Wind mode · auto-hide controls (Ctrl+Alt+S)", G_CALLBACK(toggle_hide), 0);
+    tool(left, "kaze-sidebar", "Wind mode · auto-hide controls (Ctrl+Alt+S)", G_CALLBACK(toggle_hide), 0);
     tool(left, "go-previous-symbolic", "Back", G_CALLBACK(navigate), 1);
     tool(left, "go-next-symbolic", "Forward", G_CALLBACK(navigate), 2);
     tool(left, "view-refresh-symbolic", "Reload", G_CALLBACK(navigate), 3);
@@ -1148,6 +1353,7 @@ void ui_start(int priv) {
     gtk_revealer_set_transition_type(GTK_REVEALER(top_slide), GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
     gtk_revealer_set_transition_duration(GTK_REVEALER(top_slide), 210);
     top_panel = gtk_event_box_new();
+    gtk_widget_set_name(top_panel,"kaze-floating-top");
     gtk_container_add(GTK_CONTAINER(top_slide), top_panel);
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), top_slide);
     GtkWidget *top_targets[] = {top_edge, top_panel};
@@ -1227,7 +1433,10 @@ const unsigned char *ui_text(int kind) {
     return (const unsigned char *)(s ? s : "");
 }
 static void configure_web(WebKitWebView *view) {
+    page_background(view);
+    g_signal_connect(view,"load-changed",G_CALLBACK(page_glass_load),NULL);
     set_filter(view);
+    youtube_script(wk.web_view_get_user_content_manager(view));
     privacy_script(wk.web_view_get_user_content_manager(view));
     extensions_apply(wk.web_view_get_user_content_manager(view));
     WebKitSettings *settings = wk.web_view_get_settings(view);
@@ -1285,7 +1494,7 @@ static gboolean peek_link(gpointer data) {
     gtk_container_add(GTK_CONTAINER(peek_card),bar);
     tool(bar,"window-close-symbolic","Close preview",G_CALLBACK(finish_peek),0);
     tool(bar,"window-new-symbolic","Open as tab",G_CALLBACK(finish_peek),8);
-    tool(bar,"view-dual-symbolic","Open in split",G_CALLBACK(finish_peek),54);
+    tool(bar,"kaze-split","Open in split",G_CALLBACK(finish_peek),54);
     GtkWidget *address=gtk_entry_new();
     gtk_editable_set_editable(GTK_EDITABLE(address),FALSE);
     gtk_entry_set_text(GTK_ENTRY(address),url);
@@ -1352,9 +1561,13 @@ static void create_view(void) {
     gtk_box_pack_start(GTK_BOX(page), GTK_WIDGET(view), TRUE, TRUE, 0);
     gtk_widget_show(GTK_WIDGET(view));
 }
+static guint tab_tick;
+static gint64 tab_start;
+static double tab_from;
 static gboolean tab_entrance(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
-    double t=CLAMP((gdk_frame_clock_get_frame_time(clock)-*(gint64*)data)/(1450.*speed),0.,1.);
-    gtk_widget_set_opacity(widget,1-.32*(1-t)*(1-t));
+    double t=CLAMP((gdk_frame_clock_get_frame_time(clock)-tab_start)/(1450.*speed),0.,1.);
+    gtk_widget_set_opacity(widget,1-(1-tab_from)*(1-t)*(1-t));
+    if(t>=1)tab_tick=0;
     return t<1;
 }
 void ui_show(int index, const unsigned char *url, size_t len, int reset) {
@@ -1375,7 +1588,7 @@ void ui_show(int index, const unsigned char *url, size_t len, int reset) {
         } else {
             end_pair();
             if(view) {
-                gtk_widget_hide(GTK_WIDGET(view));
+                if(view!=floating_view)gtk_widget_hide(GTK_WIDGET(view));
                 g_object_set_data(G_OBJECT(view),"idle",GSIZE_TO_POINTER(g_get_monotonic_time()));
             }
         }
@@ -1385,6 +1598,7 @@ void ui_show(int index, const unsigned char *url, size_t len, int reset) {
     if (views->len <= (guint)index)
         g_ptr_array_set_size(views, index + 1);
     view = views->pdata[index];
+    if(view && view==floating_view)return_video();
     if(view) g_object_set_data(G_OBJECT(view),"idle",NULL);
     if (saver)
         suspend_others();
@@ -1417,11 +1631,18 @@ void ui_show(int index, const unsigned char *url, size_t len, int reset) {
             }
         }
     }
-    if(switching && motion_enabled() && !companion) {
-        gint64 *start=g_new(gint64,1);
-        *start=g_get_monotonic_time();
-        gtk_widget_add_tick_callback(page,tab_entrance,start,g_free);
+    if(switching) {
+        // Never stack fades when cycling through tabs with Ctrl+Tab.
+        tab_from=tab_tick ? gtk_widget_get_opacity(page) : .82;
+        if(tab_tick)gtk_widget_remove_tick_callback(page,tab_tick);
+        tab_tick=0;
+        if(motion_enabled() && !companion) {
+            tab_start=g_get_monotonic_time();
+            gtk_widget_set_opacity(page,tab_from);
+            tab_tick=gtk_widget_add_tick_callback(page,tab_entrance,NULL,NULL);
+        } else gtk_widget_set_opacity(page,1);
     }
+    gtk_widget_queue_draw(content_frame);
     refresh_star();
 }
 static void mark_unloaded(GtkWidget *web,GtkWidget *row) {
@@ -1515,6 +1736,7 @@ void ui_command(int action) {
     if (action == 20) {
         g_key_file_unref(session);
         session = g_key_file_new();
+        g_key_file_set_integer(session,"window","websiteOpacity",website_opacity);
         recorded = 0;
         essentials=NULL;
         if (branches) g_hash_table_remove_all(branches);

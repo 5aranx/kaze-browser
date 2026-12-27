@@ -7,12 +7,16 @@ static char *session_path, *restored;
 static int current, recorded, active_space, wanted_space;
 static GPtrArray *spaces;
 static GHashTable *contexts;
-static gboolean adaptive,feather,external_peek,dual_toolbar,strict_surface;
+static gboolean adaptive=TRUE,feather,external_peek,dual_toolbar,strict_surface;
 static int curve=26,speed=100,peek_mask=GDK_MOD1_MASK;
 static char *accelerators[4];
 static GHashTable *denied_hosts;
+static GHashTable *solid_hosts;
+static gboolean transparent_sites=TRUE;
 static gboolean saver, shield = TRUE;
 static gboolean compact, auto_hide, light;
+static int chrome_opacity=72;
+static gboolean rgba_available;
 static int expanded_width = 224;
 static int sleep_minutes;
 static guint live_limit, sleep_timer;
@@ -32,6 +36,7 @@ static void session_init(void) {
     views = g_ptr_array_new();
     contexts=g_hash_table_new(g_direct_hash,g_direct_equal);
     denied_hosts=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
+    solid_hosts=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
     spaces=g_ptr_array_new_with_free_func(g_free);
     const char *defaults[]={"Personal","Work","Development"};
     for(int i=0;i<3;i++) g_ptr_array_add(spaces,g_strdup(defaults[i]));
@@ -59,8 +64,12 @@ static void session_init(void) {
         for(gsize i=0;i<count;i++) g_ptr_array_add(spaces,g_strdup(saved[i]));
     }
     g_auto(GStrv) denied_list=g_key_file_get_string_list(session,"window","deny",NULL,NULL);
+    transparent_sites=!g_key_file_get_boolean(session,"window","solidPages",NULL);
+    g_auto(GStrv) solid=g_key_file_get_string_list(session,"window","solidHosts",NULL,NULL);
+    for(int i=0;solid && solid[i];i++)g_hash_table_add(solid_hosts,g_strdup(solid[i]));
     for(int i=0;denied_list && denied_list[i];i++)g_hash_table_add(denied_hosts,g_strdup(denied_list[i]));
-    adaptive=g_key_file_get_boolean(session,"window","adaptive",NULL);
+    if(g_key_file_has_key(session,"window","adaptive",NULL))
+        adaptive=g_key_file_get_boolean(session,"window","adaptive",NULL);
     feather=g_key_file_get_boolean(session,"window","feather",NULL);
     external_peek=g_key_file_get_boolean(session,"window","externalPeek",NULL);
     dual_toolbar=g_key_file_get_boolean(session,"window","dual",NULL);
@@ -83,6 +92,8 @@ static void session_init(void) {
     g_auto(GStrv) hosts=g_key_file_get_string_list(session,"window","exceptions",NULL,NULL);
     for(int i=0;hosts && hosts[i];i++) g_hash_table_add(allowed,g_strdup(hosts[i]));
     light = g_key_file_get_boolean(session, "window", "offWhite", NULL);
+    if(g_key_file_has_key(session,"window","chromeOpacity",NULL))
+        chrome_opacity=CLAMP(g_key_file_get_integer(session,"window","chromeOpacity",NULL),35,100);
     int width = g_key_file_get_integer(session, "window", "sidebarWidth", NULL);
     if (width >= 140 && width <= 4096) expanded_width = width;
     compact = g_key_file_get_boolean(session, "window", "rail", NULL);
@@ -96,6 +107,10 @@ static void session_save(void) {
     guint denied_n=0;
     g_autofree gpointer *denied_keys=g_hash_table_get_keys_as_array(denied_hosts,&denied_n);
     g_key_file_set_string_list(session,"window","deny",(const char **)denied_keys,denied_n);
+    guint solid_n=0;
+    g_autofree gpointer *solid_keys=g_hash_table_get_keys_as_array(solid_hosts,&solid_n);
+    g_key_file_set_string_list(session,"window","solidHosts",(const char **)solid_keys,solid_n);
+    g_key_file_set_boolean(session,"window","solidPages",!transparent_sites);
     g_key_file_set_boolean(session,"window","adaptive",adaptive);
     g_key_file_set_boolean(session,"window","feather",feather);
     g_key_file_set_boolean(session,"window","externalPeek",external_peek);
@@ -117,6 +132,7 @@ static void session_save(void) {
     g_autofree gpointer *keys=g_hash_table_get_keys_as_array(allowed,&n);
     g_key_file_set_string_list(session,"window","exceptions",(const char **)keys,n);
     g_key_file_set_boolean(session, "window", "offWhite", light);
+    g_key_file_set_integer(session,"window","chromeOpacity",chrome_opacity);
     g_key_file_set_integer(session, "window", "sidebarWidth", expanded_width);
     g_key_file_set_boolean(session, "window", "rail", compact);
     g_key_file_set_boolean(session, "window", "autoHide", auto_hide);
@@ -178,10 +194,19 @@ void ui_drop(int index) {
         g_ptr_array_remove_index(views, index);
     }
 }
+static gboolean protected_tab(WebKitWebView *w) {
+    return !w || w==view || w==companion || g_object_get_data(G_OBJECT(w),"draft") ||
+        g_object_get_data(G_OBJECT(w),"floating") ||
+        g_object_get_data(G_OBJECT(w),"pending") || wk.web_view_is_loading(w) || playing(w);
+}
 static void suspend_others(void) {
-    for (guint i = 0; i < views->len; i++)
-        if (i != (guint)current && views->pdata[i]!=companion)
-            discard(i);
+    gboolean removed=FALSE;
+    for (guint i = 0; i < views->len; i++) {
+        if (i == (guint)current || protected_tab(views->pdata[i]))continue;
+        discard(i);
+        removed=TRUE;
+    }
+    if(removed)g_idle_add(release_unused_memory,NULL);
 }
 typedef struct {
     gint64 since;
@@ -192,18 +217,19 @@ static gint oldest_first(gconstpointer a,gconstpointer b) {
     return (x->since>y->since)-(x->since<y->since);
 }
 static gboolean sleep_idle(gpointer unused) {
-    if(saver)return TRUE;
-    guint limit=(feather || (adaptive && memory_low()))?1:live_limit;
-    if(!sleep_minutes && !limit)return TRUE;
+    if(saver){suspend_others();return TRUE;}
     gint64 now=g_get_monotonic_time();
     guint live=0, removed=0;
     for(guint i=0;i<views->len;i++) live+=views->pdata[i]!=NULL;
+    if(!live || (live==1 && view))return TRUE;
+    gboolean pressure=!feather && adaptive && memory_low();
+    guint limit=(feather || pressure)?1:live_limit;
+    if(!sleep_minutes && !limit)return TRUE;
     if(!sleep_minutes && live<=limit) return TRUE;
     g_autoptr(GArray) candidates=g_array_new(FALSE,FALSE,sizeof(IdleTab));
     for(guint i=0;i<views->len;i++) {
         WebKitWebView *w=views->pdata[i];
-        if(!w || w==view || w==companion || ui_restore(i) ||
-           wk.web_view_is_loading(w) || playing(w)) continue;
+        if(protected_tab(w) || ui_restore(i)) continue;
         gint64 since=GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(w),"idle"));
         if(!since) continue;
         if((feather && ui_restore(-3-i)!=active_space) || (sleep_minutes && now-since>=60LL*G_USEC_PER_SEC*sleep_minutes)) {
@@ -211,6 +237,8 @@ static gboolean sleep_idle(gpointer unused) {
             live--;
             removed++;
         } else if(limit && live>limit) {
+            // Pressure alone must not evict a tab the user just switched away from.
+            if(pressure && (!live_limit || live<=live_limit) && now-since<60LL*G_USEC_PER_SEC)continue;
             IdleTab tab={since,i};
             g_array_append_val(candidates,tab);
         }
@@ -229,6 +257,6 @@ static gboolean sleep_idle(gpointer unused) {
 static void schedule_sleep(void) {
     if(sleep_timer) g_source_remove(sleep_timer);
     sleep_timer=0;
-    if(!saver && (adaptive || feather || sleep_minutes || live_limit))
+    if(saver || adaptive || feather || sleep_minutes || live_limit)
         sleep_timer=g_timeout_add_seconds(30,sleep_idle,NULL);
 }

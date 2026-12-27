@@ -1,5 +1,7 @@
 // Network domains and generic cosmetic selectors from Sources/Search/Shield.swift (MIT).
 static const char rules[] = "["
+"{\"trigger\":{\"url-filter\":\"^https?://([^/]+\\\\.)?youtube\\\\.com/pagead/\"},\"action\":{\"type\":\"block\"}},"
+"{\"trigger\":{\"url-filter\":\"^https?://([^/]+\\\\.)?youtube\\\\.com/api/stats/ads\"},\"action\":{\"type\":\"block\"}},"
 "{\"trigger\":{\"url-filter\":\"^https?://([^/]+\\\\.)?doubleclick\\\\.net[:/]\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}"
 ",{\"trigger\":{\"url-filter\":\"^https?://([^/]+\\\\.)?googlesyndication\\\\.com[:/]\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}"
 ",{\"trigger\":{\"url-filter\":\"^https?://([^/]+\\\\.)?googleadservices\\\\.com[:/]\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}"
@@ -63,6 +65,26 @@ static char *site_host(WebKitWebView *w) {
     g_autoptr(GUri) parsed=g_uri_parse(uri,G_URI_FLAGS_ENCODED,NULL);
     return parsed && g_uri_get_host(parsed) ? g_ascii_strdown(g_uri_get_host(parsed),-1) : NULL;
 }
+static void youtube_script(WebKitUserContentManager *m) {
+    if(!shield)return;
+    static const char *hosts[]={"youtube.com","www.youtube.com","m.youtube.com",
+        "music.youtube.com","www.youtube-nocookie.com","youtube-nocookie.com",
+#ifdef KAZE_TEST_DRIVER
+        "127.0.0.1",
+#endif
+        NULL};
+    g_auto(GStrv) urls=g_new0(char *,G_N_ELEMENTS(hosts));
+    guint count=0;
+    for(guint i=0;hosts[i];i++)
+        if(!g_hash_table_contains(allowed,hosts[i]))
+            urls[count++]=g_strdup_printf("*://%s/*",hosts[i]);
+    if(!count)return;
+    g_autofree char *source=g_strndup((const char *)youtube_js,youtube_js_len);
+    WebKitUserScript *script=wk.user_script_new(source,WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
+        WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,(const char *const *)urls,NULL);
+    wk.user_content_manager_add_script(m,script);
+    wk.user_script_unref(script);
+}
 static void set_filter(WebKitWebView *w) {
     g_autofree char *host=site_host(w);
     gboolean block=filter && shield && !(host && g_hash_table_contains(allowed,host));
@@ -72,11 +94,58 @@ static void set_filter(WebKitWebView *w) {
     wk.user_content_manager_remove_all_filters(m);
     if (block) wk.user_content_manager_add_filter(m,filter);
 }
+// The updater supplies data only. Construct every WebKit action locally.
+static char **updated_domains(char **key) {
+    g_autofree char *path=g_build_filename(g_get_user_data_dir(),"Kaze","easylist.hosts",NULL);
+    g_autoptr(GFile) file=g_file_new_for_path(path);
+    g_autoptr(GFileInputStream) input=g_file_read(file,NULL,NULL);
+    if(!input)return NULL;
+    const gsize cap=5000*254+66;
+    g_autofree char *data=g_malloc(cap);
+    gsize n;
+    if(!g_input_stream_read_all(G_INPUT_STREAM(input),data,cap,&n,NULL,NULL) ||
+       n>=cap || n<=65 || data[64]!='\n' || data[n-1]!='\n' || memchr(data,0,n))return NULL;
+    data[64]=0;
+    g_autofree char *digest=g_compute_checksum_for_data(G_CHECKSUM_SHA256,(guchar*)data+65,n-65);
+    if(strcmp(data,digest))return NULL;
+    data[n-1]=0;
+    g_auto(GStrv) hosts=g_strsplit(data+65,"\n",5001);
+    guint count=g_strv_length(hosts);
+    if(count<1000 || count>5000)return NULL;
+    g_autoptr(GRegex) domain=g_regex_new(
+        "\\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}\\z",G_REGEX_RAW,0,NULL);
+    for(guint i=0;i<count;i++)
+        if(strlen(hosts[i])>253 || (i && strcmp(hosts[i-1],hosts[i])>=0) ||
+           !g_regex_match(domain,hosts[i],0,NULL))return NULL;
+    *key=g_strconcat(FILTER_KEY,"-",digest,NULL);
+    return g_steal_pointer(&hosts);
+}
+static GBytes *domain_rules(char **hosts) {
+    GString *json=g_string_new_len(rules,sizeof rules-2);
+    for(guint i=0;hosts[i];i++){
+        g_string_append(json,",{\"action\":{\"type\":\"block\"},\"trigger\":{\"load-type\":[\"third-party\"],"
+                        "\"url-filter\":\"^https?://([^/]+\\\\.)?");
+        for(const char *p=hosts[i];*p;p++){
+            if(*p=='.')g_string_append(json,"\\\\");
+            g_string_append_c(json,*p);
+        }
+        g_string_append(json,"[:/]\"}}");
+    }
+    g_string_append_c(json,']');
+    return g_string_free_to_bytes(json);
+}
 static void filter_ready(GObject *store, GAsyncResult *result, gpointer data) {
     g_autoptr(GError) err = NULL;
     WebKitUserContentFilterStore *cache = (WebKitUserContentFilterStore *)store;
     if (!data) {
         filter = wk.user_content_filter_store_load_finish(cache,result,NULL);
+        char **hosts=g_object_get_data(store,"updated-domains");
+        if(!filter && hosts){
+            g_autoptr(GBytes) all=domain_rules(hosts);
+            wk.user_content_filter_store_save(cache,g_object_get_data(store,"update-key"),all,
+                NULL,filter_ready,GINT_TO_POINTER(3));
+            return;
+        }
         if (!filter) {
             g_autoptr(GZlibDecompressor) gzip = g_zlib_decompressor_new(G_ZLIB_COMPRESSOR_FORMAT_GZIP);
             g_autoptr(GInputStream) src = g_memory_input_stream_new_from_data(domains_json_gz, domains_json_gz_len, NULL);
@@ -93,6 +162,12 @@ static void filter_ready(GObject *store, GAsyncResult *result, gpointer data) {
         }
     } else {
         filter = wk.user_content_filter_store_save_finish(cache,result,&err);
+        if(!filter && GPOINTER_TO_INT(data)==3){
+            g_warning("Using bundled domains after filter update failure: %s",err->message);
+            g_object_set_data(store,"updated-domains",NULL);
+            wk.user_content_filter_store_load(cache,FILTER_KEY,NULL,filter_ready,NULL);
+            return;
+        }
         if (!filter && GPOINTER_TO_INT(data)==1) {
             g_warning("Extended blocking unavailable: %s",err->message);
             g_autoptr(GBytes) base = g_bytes_new_static(rules,sizeof rules-1);
@@ -119,6 +194,10 @@ static void prepare_filter(void) {
     preparing=TRUE;
     g_autofree char *dir=g_build_filename(g_get_user_cache_dir(),"SearchLite","filters",NULL);
     WebKitUserContentFilterStore *store=wk.user_content_filter_store_new(dir);
-    wk.user_content_filter_store_load(store,FILTER_KEY,NULL,filter_ready,NULL);
+    char *key=NULL;
+    char **hosts=updated_domains(&key);
+    g_object_set_data_full(G_OBJECT(store),"updated-domains",hosts,(GDestroyNotify)g_strfreev);
+    g_object_set_data_full(G_OBJECT(store),"update-key",key,g_free);
+    wk.user_content_filter_store_load(store,key?key:FILTER_KEY,NULL,filter_ready,NULL);
     g_object_unref(store);
 }

@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for stable Kaze browser releases
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/kaze-update
+TimeoutStartSec=120
+NoNewPrivileges=yes
+UMask=0077

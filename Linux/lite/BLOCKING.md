@@ -4,6 +4,26 @@ The bundled domains.json.gz is adapted from [EasyList by the EasyList authors](h
 
 [Brave adblock-rust](https://github.com/brave/adblock-rust) 0.14.0 converts the selected list at build time. WebKitGTK applies the result alongside the original Kaze rules. The snapshot does not update automatically. Brave Shields features such as scriptlets and fingerprinting protection are outside this integration.
 
+## Optional weekly updates
+
+With Python 3.8 or later, run `./kaze-update-filters` from the extracted archive to fetch the current EasyList ad server file directly from GitHub over HTTPS. This request reveals your IP address to GitHub. The updater sends no browsing history. Restart Kaze to use the updated domains. It replaces the EasyList portion only. YouTube player filtering and built-in rules ship with Kaze releases.
+
+To schedule weekly checks with systemd, install the following files for your user account and enable the timer.
+
+```sh
+install -Dm755 kaze-update-filters "$HOME/.local/bin/kaze-update-filters"
+install -Dm644 kaze-filters.service "$HOME/.config/systemd/user/kaze-filters.service"
+install -Dm644 kaze-filters.timer "$HOME/.config/systemd/user/kaze-filters.timer"
+systemctl --user daemon-reload
+systemctl --user enable --now kaze-filters.timer
+```
+
+The updater accepts simple domain blocks, validates the download size and domain count, then atomically saves a sorted list in `${XDG_DATA_HOME:-$HOME/.local/share}/Kaze/easylist.hosts`. The local SHA-256 digest detects corruption and identifies the WebKit filter cache. Source authenticity relies on HTTPS. Kaze validates the domain names again and creates third-party block rules locally. A rejected download leaves the previous file in place. Invalid local data or a WebKit compilation failure falls back to the bundled snapshot.
+
+To stop weekly checks, run `systemctl --user disable --now kaze-filters.timer`. To return to the bundled snapshot, move `easylist.hosts` out of that folder and restart Kaze.
+
+## Rebuilding the bundled snapshot
+
 To refresh the snapshot from this directory with Cargo and ripgrep installed, run in Bash and inspect the new file before replacing the bundled copy.
 
 ```bash

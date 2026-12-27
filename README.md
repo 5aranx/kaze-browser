@@ -1,10 +1,32 @@
 # Kaze
 
-Kaze is a lightweight Linux browser built with GTK 3 and WebKitGTK. Choose AMOLED black or off-white, and hide the controls when you want more space for the page.
+Kaze is a lightweight Linux browser built with GTK 3 and WebKitGTK. Choose Dusk or Mist from the menu, and hide the controls when you want more space for the page.
 
 [Download for Linux](https://github.com/5aranx/kaze-browser/releases/latest) · [Website](https://5aranx.github.io/kaze-browser/) · [Keyboard shortcuts](Linux/lite/README.md)
 
 ![Kaze’s Mount Fuji home page with auto-hide enabled](preview.png)
+
+## Kaze 1.0 for Linux
+
+[Download the x86_64 archive](https://github.com/5aranx/kaze-browser/releases/download/v1.0.0/Kaze-x86_64.tar.gz) and extract it. On Arch Linux install `gtk3`, `json-glib` and `webkit2gtk-4.1`. Install GStreamer codecs for media playback.
+
+```sh
+tar -xzf Kaze-x86_64.tar.gz
+cd Kaze
+./install.sh
+```
+
+The installer adds a desktop launcher for your account. You can also run `./kaze` directly. Python 3.9+ is needed for installation and updates only. [Setup, privacy and optional updates](Linux/lite/README.md#version-10)
+
+| Feature | How to use it |
+| --- | --- |
+| Workspaces and folders | Right-click a tab to organize it. Each workspace has separate website storage. |
+| Website transparency | Press Ctrl+, to adjust page and toolbar opacity independently. |
+| Picture in picture | Press Ctrl+Shift+P on a video page. Close the floating window to return. |
+| Memory | Use Customize Kaze to adjust automatic sleeping under memory pressure. |
+| Ad filtering | Leave Block ads and trackers enabled. Reload after changing exceptions. |
+
+On an x86_64 Linux headless Weston run, Kaze used **24.2 MiB** at the private home page and **219.7 MiB** with one local page loaded and four deferred tabs. These are single-run process-tree PSS measurements from `python3 bench.py`. Active sites, video, GPU settings and shared libraries affect the result.
 
 ## 0.8.0 · Native workspace preview
 
@@ -32,7 +54,7 @@ See [memory controls](Linux/lite/README.md#050-memory-controls) for details.
 
 ## Navigation
 
-Switch between Personal, Work and Development with **Ctrl+1–3**. Workspaces keep separate tabs and share the same browser profile. Use **Ctrl+Shift+S** to pair two open websites side by side.
+Switch between Personal, Work and Development with **Ctrl+1–3**. Workspaces keep separate tabs and isolate website storage while sharing bookmarks and history. Use **Ctrl+Shift+S** to pair two open websites side by side.
 
 Open **Settings** with **Ctrl+,** to set an idle tab timer, reduce motion or allow ads on a specific host. Timed sleep is optional because it can discard unsaved edits. Regular tabs display site icons when available.
 
@@ -62,7 +84,7 @@ These historical Linux measurements compare the GTK Python prototype with Kaze L
 | One local page | 184.6 MiB | 159.1 MiB | 14% lower |
 | Five supplied URLs | 247.5 MiB | 158.8 MiB | 36% lower |
 
-The 0.5.0 preview executable is **854 KiB**. The 1.22 MB archive includes artwork, source and a sample extension. GTK and WebKitGTK are shared system libraries.
+The 0.5.0 preview executable was **854 KiB**. The 1.22 MB archive includes artwork, source and a sample extension. GTK and WebKitGTK are shared system libraries.
 
 Kaze now uses system graphics defaults for YouTube compatibility. Memory use varies by driver and page. Run `python3 bench.py --live` from Linux/lite to compare five visited pages with different tab limits.
 
