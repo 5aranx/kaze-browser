@@ -25,7 +25,7 @@
 <h1>Browse <em>lightly.</em></h1>
 <p>A lightweight, open-source browser for Linux.</p>
 <a class="cta" download href="Kaze-x86_64.tar.gz"><img src="linux.svg" width="23" height="23" alt="">Download for Linux</a>
-<div class="meta">x86_64 <b>·</b> 1.2 MB <b>·</b> v0.3.0</div>
+<div class="meta">x86_64 <b>·</b> 1.31 MB <b>·</b> v1.0.0</div>
 </div>
 </div>
 <main>
@@ -34,8 +34,8 @@
 <div class="showcase">
 <div class="choices">
 <details open name="feature"><summary>Vertical tabs</summary><p>Drag to resize the sidebar or press Ctrl + S to collapse it. Ctrl + Alt + S hides both bars until you hover at the left or top edge.</p></details>
-<details name="feature"><summary>Memory saver</summary><p>Keep background tabs live, or unload them to free memory. Save your work first. Unloaded pages reopen from their URLs.</p></details>
-<details name="feature"><summary>Ad blocking</summary><p>WebKit applies 1,330 additional third-party rules from EasyList, converted with Brave’s adblock-rust. <a href="https://github.com/5aranx/kaze-browser/blob/main/Linux/lite/BLOCKING.md">How filtering works</a></p></details>
+<details name="feature"><summary>Memory saver</summary><p>Kaze can put idle tabs to sleep when memory runs low. It keeps detected edits and playing media awake. Unloaded tabs reopen from their URLs.</p></details>
+<details name="feature"><summary>Ad blocking</summary><p>Kaze filters third-party requests and YouTube player data before playback. Weekly EasyList updates are optional. <a href="https://github.com/5aranx/kaze-browser/blob/main/Linux/lite/BLOCKING.md">How filtering works</a></p></details>
 <details name="feature"><summary>Private windows</summary><p>Start a separate session with Ctrl + Shift + N. Its history, cookies and tabs disappear when you close the window. Downloads stay on disk.</p></details>
 </div>
 <div class="demo" aria-label="Illustration of Kaze’s browser features">
@@ -48,10 +48,10 @@
 </section>
 <section id="install">
 <div class="sectionhead"><span>Install <i lang="ja">使い方</i></span><h2>Get Kaze for Linux.</h2></div>
-<div class="setup"><div><p>Download the x86_64 archive, then open a terminal in the folder where you saved it. Extract the files and launch Kaze.</p><a class="cta" download href="Kaze-x86_64.tar.gz"><img src="linux.svg" width="22" height="22" alt="">Download for Linux</a></div>
+<div class="setup"><div><p>Download the x86_64 archive, then open a terminal in the folder where you saved it. Install for your user account with Python 3.9+ or run <code>./kaze</code> directly after extraction.</p><a class="cta" download href="Kaze-x86_64.tar.gz"><img src="linux.svg" width="22" height="22" alt="">Download for Linux</a></div>
 <div><div class="terminal"><button id="copy">Copy</button><pre><code id="commands">tar -xzf Kaze-x86_64.tar.gz
 cd Kaze
-./kaze</code></pre></div>
+./install.sh</code></pre></div>
 <p class="note">Requires GTK 3, JSON-GLib and WebKitGTK 4.1 (2.40 or newer). On Arch Linux, install <code>gtk3</code>, <code>json-glib</code> and <code>webkit2gtk-4.1</code>.</p></div></div>
 </section>
 <section id="faq">
@@ -60,11 +60,11 @@ cd Kaze
 <details><summary>How do I open a new tab?</summary><p>Press Ctrl + T or click + to open the launcher. Type a URL or search, use ↑ and ↓ to select a result, then press Enter. Press Tab for commands, including New blank tab for the Fuji home page.</p></details>
 <details><summary>How do I change the theme?</summary><p>Open the top-right menu to switch between AMOLED black and off-white. Both keep the original Mount Fuji wallpaper.</p></details>
 <details><summary>How is the download so small?</summary><p>Kaze uses the WebKitGTK engine installed on your system. The archive includes the browser executable, source and a sample extension. Shared system libraries are separate.</p></details>
-<details><summary>Will it work on my distribution?</summary><p>This preview targets Arch Linux on x86_64. If your distribution uses an older glibc, you may need a local build. The <a href="Kaze-source.tar.gz" download>source archive</a> includes a README and build script.</p></details>
+<details><summary>Will it work on my distribution?</summary><p>Kaze targets Arch Linux on x86_64. If your distribution uses an older glibc, you may need a local build. The <a href="Kaze-source.tar.gz" download>source archive</a> includes a README and build script.</p></details>
 <details><summary>Can I install extensions?</summary><p>Use Extensions in the menu to load a trusted local folder with Manifest V2 or V3 content scripts and CSS. Chrome Web Store installs and background workers are unsupported. Extensions stay off in private windows.</p></details>
 <details><summary>Where does Kaze store my data?</summary><p>Bookmarks, cookies and session information stay in the SearchLite folder under your Linux user data directory, usually <code>~/.local/share/SearchLite</code>. Searches go to Google when submitted.</p></details>
-<details><summary>How do I update Kaze?</summary><p>Close Kaze, extract the latest download into a new folder and run the new executable. It uses the same profile. Update WebKitGTK through your distribution’s package manager.</p></details>
-<details><summary>How is Kaze related to Search?</summary><p>Kaze is an independent Linux port of <a href="https://github.com/driceroland/Search">Search by Office Commun</a>. The preview uses a GTK interface and a browser core built with rustc from Rattle’s Rust dialect. The MIT license is included in the download.</p></details>
+<details><summary>How do I update Kaze?</summary><p>Run <code>~/.local/bin/kaze-update</code> after installation. To enable daily browser checks and weekly filter updates, follow the <a href="https://github.com/5aranx/kaze-browser/blob/main/Linux/lite/README.md#version-10">update instructions</a>. Update WebKitGTK through your distribution’s package manager.</p></details>
+<details><summary>How is Kaze related to Search?</summary><p>Kaze is an independent Linux port of <a href="https://github.com/driceroland/Search">Search by Office Commun</a>. It uses a GTK interface and a browser core built with rustc from Rattle’s Rust dialect. The MIT license is included in the download.</p></details>
 </div>
 </section>
 </main>
