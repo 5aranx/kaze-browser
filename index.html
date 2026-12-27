@@ -9,8 +9,8 @@
 <link rel="preload" as="font" type="font/woff2" href="inter.woff2" crossorigin>
 <link rel="preload" as="image" href="fuji.webp" media="(min-aspect-ratio: 9/10)">
 <link rel="preload" as="image" href="fuji-portrait.webp" media="(max-aspect-ratio: 899/1000)">
-<link rel="stylesheet" href="site.css">
-<script defer src="site.js"></script>
+<link rel="stylesheet" href="site.css?v=arch1">
+<script defer src="site.js?v=arch1"></script>
 </head>
 <body>
 <div class="hero" id="top">
@@ -24,7 +24,10 @@
 <div class="kicker" lang="ja">風のように、軽やかに</div>
 <h1>Browse <em>lightly.</em></h1>
 <p>A lightweight, open-source browser for Linux.</p>
+<div class="install-actions">
 <a class="cta" href="https://github.com/5aranx/kaze-browser/releases/latest/download/Kaze-x86_64.tar.gz"><img src="linux.svg" width="23" height="23" alt="">Download for Linux</a>
+<a class="cta arch-link" href="#install"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Install on Arch</a>
+</div>
 <div class="meta">x86_64 <b>·</b> Latest stable release</div>
 </div>
 </div>
@@ -49,7 +52,7 @@
 <section id="install">
 <div class="sectionhead"><span>Install <i lang="ja">使い方</i></span><h2>Get Kaze for Linux.</h2></div>
 <div class="setup arch-install">
-<div><h3>Arch Linux · x86_64</h3><p>Install Kaze and any missing dependencies without a full system upgrade. The command uses sudo to trust Kaze’s signing key and enable its repository.</p></div>
+<div><h3>Arch Linux · x86_64</h3><p>Copy this command into your terminal to install Kaze and any missing dependencies without a full system upgrade. It uses sudo to trust Kaze’s signing key and enable its repository.</p></div>
 <div><div class="terminal"><button type="button" aria-label="Copy Arch Linux install command">Copy</button><pre><code>curl -fsSL https://5aranx.github.io/kaze-browser/install.sh | bash</code></pre></div>
 <p class="note"><a href="https://github.com/5aranx/kaze-browser/blob/main/packaging/arch/setup-repo.sh">Review the installer</a> · <a href="https://github.com/5aranx/kaze-browser#manual-repository-setup">Manual setup</a></p></div>
 </div>
