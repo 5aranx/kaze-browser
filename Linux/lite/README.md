@@ -4,6 +4,10 @@
 
 Run `./kaze` or `./kaze --private https://example.org` on x86-64 Linux. Kaze uses the system GTK 3, JSON-GLib and WebKitGTK 4.1 (2.40 or newer). The runtime packages on Arch Linux are `gtk3`, `json-glib` and `webkit2gtk-4.1`. Other distributions may require a local build for glibc compatibility. The executable uses no Python interpreter. Keep your system WebKitGTK updated.
 
+## Version 1.0.1
+
+**Block ads and trackers** is on by default. Kaze uses compatible network and cosmetic rules from uBlock Origin's uAssets alongside EasyList. Open **Privacy and windows** to check status, or **Settings** to allow a host. Reload after changing rules. This is a native filter integration with [limited rule support](BLOCKING.md#ublock-origin-filter-data). It does not install the Firefox extension.
+
 ## Version 1.0
 
 Run `./install.sh` for a desktop entry and a per-user executable in `~/.local/bin`. No root permissions are needed. The browser runs without Python. Installation and updates require Python 3.9 or newer.
@@ -164,7 +168,7 @@ Type an HTTP(S) address or submit a Google search. Address completion uses local
 
 **New tabs** open from Ctrl+T or the plus button. The launcher highlights the first local suggestion. Use ↑ and ↓ to browse results, Enter to open the selection, or Escape to cancel. Type a URL or search to open it in a new tab. Tab switches to commands, including New blank tab for the Fuji home page. Drag the sidebar divider to resize it.
 
-**Block ads and trackers** combines the original WebKit filters with 1,434 third-party rules converted from EasyList using Brave’s adblock-rust. Reload after changing the setting. See [filter sources, license and limitations](BLOCKING.md).
+**Block ads and trackers** combines the original WebKit filters with EasyList and uAssets subsets. See [filter sources, license and limitations](BLOCKING.md).
 
 **Extensions** accepts local unpacked Manifest V2/V3 folders containing HTTP(S) content scripts or CSS. Select Load unpacked, review the requested sites, and approve only code you trust. Scripts can read and change those pages. Test with the included sample-extension folder and reload https://example.org/ to see a green heading with a checkmark. Reload pages after enabling, disabling or removing an extension. The manager stores a snapshot. To update it, remove and import again. Scripts run in isolated worlds. This subset has no Chrome Web Store installation, chrome.* APIs, background workers, toolbar popups or native messaging. Document idle runs at document end.
 

@@ -120,9 +120,31 @@ static char **updated_domains(char **key) {
     *key=g_strconcat(FILTER_KEY,"-",digest,NULL);
     return g_steal_pointer(&hosts);
 }
+// Only decompress embedded lists on a compiled WebKit cache miss.
+static void append_rules(GString *json,const guint8 *data,gsize len) {
+    g_autoptr(GZlibDecompressor) gzip=g_zlib_decompressor_new(G_ZLIB_COMPRESSOR_FORMAT_GZIP);
+    g_autoptr(GInputStream) src=g_memory_input_stream_new_from_data(data,len,NULL);
+    g_autoptr(GInputStream) decoded=g_converter_input_stream_new(src,G_CONVERTER(gzip));
+    gsize start=json->len;
+    char buf[8192];
+    gssize n;
+    while((n=g_input_stream_read(decoded,buf,sizeof buf,NULL,NULL))>0)
+        g_string_append_len(json,buf,n);
+    g_strchomp(json->str+start);
+    g_string_truncate(json,start+strlen(json->str+start));
+    if(n<0 || json->len<=start+2 || json->str[start]!='[' || json->str[json->len-1]!=']'){
+        g_string_truncate(json,start);
+        g_warning("Ignoring invalid bundled content rules");
+        return;
+    }
+    json->str[start]=',';
+    g_string_truncate(json,json->len-1);
+}
 static GBytes *domain_rules(char **hosts) {
     GString *json=g_string_new_len(rules,sizeof rules-2);
-    for(guint i=0;hosts[i];i++){
+    append_rules(json,uassets_json_gz,uassets_json_gz_len);
+    if(!hosts)append_rules(json,domains_json_gz,domains_json_gz_len);
+    for(guint i=0;hosts && hosts[i];i++){
         g_string_append(json,",{\"action\":{\"type\":\"block\"},\"trigger\":{\"load-type\":[\"third-party\"],"
                         "\"url-filter\":\"^https?://([^/]+\\\\.)?");
         for(const char *p=hosts[i];*p;p++){
@@ -147,16 +169,7 @@ static void filter_ready(GObject *store, GAsyncResult *result, gpointer data) {
             return;
         }
         if (!filter) {
-            g_autoptr(GZlibDecompressor) gzip = g_zlib_decompressor_new(G_ZLIB_COMPRESSOR_FORMAT_GZIP);
-            g_autoptr(GInputStream) src = g_memory_input_stream_new_from_data(domains_json_gz, domains_json_gz_len, NULL);
-            g_autoptr(GInputStream) decoded = g_converter_input_stream_new(src, G_CONVERTER(gzip));
-            g_autoptr(GOutputStream) out = g_memory_output_stream_new_resizable();
-            g_output_stream_write_all(out, rules, sizeof rules-2, NULL, NULL, NULL);
-            g_output_stream_write_all(out, ",", 1, NULL, NULL, NULL);
-            char bracket;
-            g_input_stream_read(decoded, &bracket, 1, NULL, NULL);
-            g_output_stream_splice(out, decoded, G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET, NULL, NULL);
-            g_autoptr(GBytes) all = g_memory_output_stream_steal_as_bytes(G_MEMORY_OUTPUT_STREAM(out));
+            g_autoptr(GBytes) all = domain_rules(NULL);
             wk.user_content_filter_store_save(cache,FILTER_KEY,all,NULL,filter_ready,GINT_TO_POINTER(1));
             return;
         }

@@ -1,5 +1,13 @@
 # Kaze content blocking
 
+## uBlock Origin filter data
+
+Kaze 1.0.1 ships a native WebKit conversion of [uAssets](https://github.com/uBlockOrigin/uAssets/tree/7d83b49fb0ffd6c6524a18a162c4b7b7318fc935/filters) by the uBlock Origin contributors. The adapted source list `uassets.txt` and its generated `uassets.json.gz` are distributed under [GPLv3](COPYING-uAssets). The application embeds the compressed data and uses the same on/off control and host exceptions as its other WebKit filters.
+
+The snapshot contains 510 domain blocks limited to third-party requests and 2,080 simple CSS class or ID selectors for 1,369 sites. The converter skips conditional sections, excludes matching exception targets conservatively and groups selectors by host. It does not run Firefox extension code or import dynamic rules, procedural selectors, scriptlets, or arbitrary list options. Kaze's YouTube player filter remains separate. Some ads may still appear.
+
+To reproduce the compiled data, run `python3 uassets.py` before building. To regenerate the adapted source, check out uAssets at the revision in `uassets.py` and run `python3 uassets.py /path/to/uAssets/filters`. Review the changes, rebuild and run `./test.sh`. This data ships with browser updates. The optional EasyList timer leaves it intact.
+
 The bundled domains.json.gz is adapted from [EasyList by the EasyList authors](https://github.com/easylist/easylist/blob/master/easylist/easylist_adservers.txt) under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The adapted list retains this license. Kaze selects simple domain rules matching the terms below, limits them to third-party requests and anchors HTTP(S) host boundaries.
 
 [Brave adblock-rust](https://github.com/brave/adblock-rust) 0.14.0 converts the selected list at build time. WebKitGTK applies the result alongside the original Kaze rules. The snapshot does not update automatically. Brave Shields features such as scriptlets and fingerprinting protection are outside this integration.

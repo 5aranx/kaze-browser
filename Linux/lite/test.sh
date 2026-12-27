@@ -9,11 +9,21 @@ import gzip,json,os
 rules=json.loads(gzip.open("domains.json.gz").read())
 pattern=rules[0]["trigger"]["url-filter"]
 assert "third-party" in rules[0]["trigger"]["load-type"]
-rules[0]["trigger"]["url-filter"]=pattern.split(")?")[0]+")?localhost[:/]"
+rules[0]["trigger"]["url-filter"]=pattern.split(")?")[0]+")?localhost[:/].*ad-probe"
 with gzip.open(os.path.join(os.environ["FIXTURE"],"probe.gz"),"wb") as f:
     f.write(json.dumps(rules).encode())
 PY
-KAZE_TEST_RULES="$tmp/probe.gz" sh bindings.sh > "$tmp/symbols.inc"
+python3 - <<'PY'
+import gzip,json,os
+rules=json.loads(gzip.open("uassets.json.gz").read())
+rules[0]["trigger"]["url-filter"]=rules[0]["trigger"]["url-filter"].split(")?")[0]+")?localhost[:/].*uassets-probe"
+hide=next(rule for rule in rules if rule["action"]["type"]=="css-display-none")
+hide["trigger"]["if-domain"]=["127.0.0.1"]
+hide["action"]["selector"]=".uassets-test"
+with gzip.open(os.path.join(os.environ["FIXTURE"],"uassets.gz"),"wb") as f:
+    f.write(json.dumps(rules).encode())
+PY
+KAZE_TEST_UASSETS="$tmp/uassets.gz" KAZE_TEST_RULES="$tmp/probe.gz" sh bindings.sh > "$tmp/symbols.inc"
 cc -I"$tmp" -Wall -Wextra -Wno-unused-parameter -c test_ui.c $(pkg-config --cflags webkit2gtk-4.1 json-glib-1.0) -o "$tmp/test.o"
 sed '1d' browser.rt > "$tmp/browser.rs"
 rustc --edition=2024 "$tmp/browser.rs" -C link-arg="$tmp/test.o" -C link-args="$(pkg-config --libs-only-l gtk+-3.0 json-glib-1.0) -ldl" -o "$tmp/driver"
@@ -26,7 +36,7 @@ import http.server,threading,os,subprocess,pathlib,base64
 class H(http.server.BaseHTTPRequestHandler):
     leaked=False
     def do_GET(self):
-        if self.path=="/ad-probe":
+        if self.path in ("/ad-probe","/uassets-probe"):
             H.leaked=True
         self.send_response(200)
         if self.path=="/favicon.ico":
@@ -63,9 +73,11 @@ class H(http.server.BaseHTTPRequestHandler):
         if not getattr(H,"probed",False):
             H.probed=True
             self.wfile.write(f'<img src="http://localhost:{self.server.server_port}/ad-probe">'.encode())
-        self.wfile.write(b"""<link rel="icon" href="/favicon.ico"><title>waiting</title><div class="ad-slot">test</div>
+            self.wfile.write(f'<img src="http://localhost:{self.server.server_port}/uassets-probe">'.encode())
+        self.wfile.write(b"""<link rel="icon" href="/favicon.ico"><title>waiting</title><div class="ad-slot">test</div><div class="uassets-test">test</div>
         <script>setTimeout(()=>{document.title=document.documentElement.dataset.extension+":"+
-          (getComputedStyle(document.querySelector('.ad-slot')).display==='none'?'blocked':'visible')},100)</script>""")
+          (getComputedStyle(document.querySelector('.ad-slot')).display!==getComputedStyle(document.querySelector('.uassets-test')).display?'mismatch':
+          getComputedStyle(document.querySelector('.ad-slot')).display==='none'?'blocked':'visible')},100)</script>""")
 server=http.server.ThreadingHTTPServer(("127.0.0.1",0),H)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 driver=pathlib.Path(os.environ["FIXTURE"])/"driver"

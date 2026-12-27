@@ -83,7 +83,7 @@ static void privacy_panel(void) {
     const char *blocking = !shield ? "Off" : failed ? "Unavailable" : !view ? "On for new pages" :
         preparing ? "Loading" : g_object_get_data(G_OBJECT(view),"blocking") ? "Active" : "Off on this site";
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog),
-        "%s\nDownloads stay on disk.\n\nThird-party cookies blocked\nAd and tracker filter · %s\n"
+        "%s\nDownloads stay on disk.\n\nThird-party cookies blocked\nAd and tracker filter · %s\nBundled lists · EasyList and uBlock Origin uAssets subsets\n"
         "Tracking parameters removed · %u\n%s\n\nNew Standard windows enable saving and become the startup default.",
         private_mode ? "Temporary session. Close this window to clear it." : "Standard saves browsing data and tabs.",
         blocking,stripped,ghost ? "WebGL off · Site permissions denied" : "Ghost restricts HTTP navigation and permissions.");
