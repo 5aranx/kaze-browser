@@ -10,6 +10,8 @@ import os
 from pathlib import Path
 import platform
 import re
+import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -91,19 +93,23 @@ Name=Kaze
 GenericName=Web Browser
 Comment=Browse the web in Kaze
 Exec="{executable}" %u
-Icon=kaze
+Icon=kaze-emblem
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
 StartupWMClass=kaze
 """
-    files = {name: (source / name).read_bytes() for name in helpers + units + ["kaze-icon.png", "kaze"]}
+    files = {name: (source / name).read_bytes() for name in helpers + units + ["kaze-icon.png", "kaze.svg", "kaze"]}
     activate(number, files["kaze"])
     for name in helpers:
         write(BIN / name, files[name], 0o755)
     for name in units:
         write(UNITS / name, files[name])
     write(DATA / "icons/hicolor/64x64/apps/kaze.png", files["kaze-icon.png"])
+    write(DATA / "icons/hicolor/scalable/apps/kaze-emblem.svg", files["kaze.svg"])
+    cache = shutil.which("gtk-update-icon-cache")
+    if cache:
+        subprocess.run([cache, "-f", "-t", str(DATA / "icons/hicolor")], check=False)
     write(desktop, entry.encode())
     print("Open Kaze from your application menu. To opt into automatic updates, run")
     print("  systemctl --user daemon-reload")
