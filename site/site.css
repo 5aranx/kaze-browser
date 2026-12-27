@@ -91,3 +91,7 @@ nav.open{display:flex}
 .arch-install .terminal{padding:22px 94px 22px 22px}
 .arch-install pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .arch-install .terminal button{top:18px;bottom:auto}
+.install-actions{display:flex;align-items:stretch;justify-content:center;gap:12px;flex-wrap:wrap}
+.install-actions .arch-link{background:#fff9efeb;color:var(--ink);box-shadow:inset 0 0 0 1px #142b412b}
+.install-actions .arch-link:hover{background:#fff}
+@media(max-width:515px){.install-actions{flex-direction:column;align-items:center;gap:9px}.install-actions .cta{width:min(245px,100%);padding:12px 15px}}
