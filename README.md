@@ -8,6 +8,19 @@ Kaze is a lightweight Linux browser built with GTK 3 and WebKitGTK. Choose Dusk 
 
 ## Kaze 1.0.1 for Linux
 
+### Arch Linux
+
+Download the [x86_64 pacman package](https://github.com/5aranx/kaze-browser/releases/download/v1.0.1/kaze-browser-bin-1.0.1-1-x86_64.pkg.tar.zst) and its [SHA-256 checksum](https://github.com/5aranx/kaze-browser/releases/download/v1.0.1/kaze-browser-bin-1.0.1-1-x86_64.pkg.tar.zst.sha256) into the same directory. Then run
+
+```sh
+sha256sum -c kaze-browser-bin-1.0.1-1-x86_64.pkg.tar.zst.sha256 &&
+sudo pacman -U ./kaze-browser-bin-1.0.1-1-x86_64.pkg.tar.zst
+```
+
+Launch with `kaze-browser`. This standalone package is distributed through GitHub. Install new package files with `pacman -U` to upgrade. Choose either this package or the per-user installer to avoid duplicate launchers. [Arch build files](packaging/arch)
+
+### Portable and per-user installation
+
 Kaze now includes 510 third-party network rules and 2,080 site-specific selectors from uBlock Origin’s uAssets. WebKit applies these rules directly. The Firefox extension and its dashboard are not included.
 
 [Download the x86_64 archive](https://github.com/5aranx/kaze-browser/releases/latest/download/Kaze-x86_64.tar.gz) and extract it. On Arch Linux install `gtk3`, `json-glib` and `webkit2gtk-4.1`. Install GStreamer codecs for media playback.
