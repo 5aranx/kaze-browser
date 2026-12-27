@@ -10,6 +10,34 @@ Kaze is a lightweight Linux browser built with GTK 3 and WebKitGTK. Choose Dusk 
 
 ### Arch Linux
 
+**Signed repository for x86_64** · This third-party repository is maintained by Kaze. It is independent of the official Arch repositories and the AUR. Use one installation method to avoid duplicate launchers.
+
+Download the repository key and inspect its fingerprint.
+
+```sh
+curl -fsSLo kaze.asc https://5aranx.github.io/kaze-browser/arch/kaze.asc
+gpg --show-keys --fingerprint kaze.asc
+```
+
+Only proceed if the primary fingerprint matches **`8AFC43C8A47B2309D1D22C8DCF995FC5B20F1361`**. Locally signing this key grants it package-signing trust in your pacman keyring.
+
+```sh
+sudo pacman-key --add kaze.asc
+sudo pacman-key --lsign-key 8AFC43C8A47B2309D1D22C8DCF995FC5B20F1361
+```
+
+Append this block once at the end of `/etc/pacman.conf`, below Arch's repositories.
+
+```ini
+[kaze]
+SigLevel = Required TrustedOnly
+Server = https://5aranx.github.io/kaze-browser/arch/$arch
+```
+
+Install with a full system upgrade using either `sudo pacman -Syu kaze-browser-bin` or `yay -Syu kaze-browser-bin`. Launch with `kaze-browser`. Future published versions arrive through regular system upgrades.
+
+#### Standalone Arch package
+
 Download the [x86_64 pacman package](https://github.com/5aranx/kaze-browser/releases/download/v1.0.1/kaze-browser-bin-1.0.1-1-x86_64.pkg.tar.zst) and its [SHA-256 checksum](https://github.com/5aranx/kaze-browser/releases/download/v1.0.1/kaze-browser-bin-1.0.1-1-x86_64.pkg.tar.zst.sha256) into the same directory. Then run
 
 ```sh
