@@ -4,6 +4,10 @@
 
 Run `./kaze` or `./kaze --private https://example.org` on x86-64 Linux. Kaze uses the system GTK 3, JSON-GLib and WebKitGTK 4.1 (2.40 or newer). The runtime packages on Arch Linux are `gtk3`, `json-glib` and `webkit2gtk-4.1`. Other distributions may require a local build for glibc compatibility. The executable uses no Python interpreter. Keep your system WebKitGTK updated.
 
+## Version 1.2.0
+
+Kaze batches memory cleanup after tab closures and avoids scheduling sleep checks when there are no background pages. Under memory pressure, recently used tabs get a minute of protection once the configured live-tab limit has been met. Explicit Memory Saver and Feather controls still take precedence. The floating sidebar skips redundant layout passes during animation.
+
 ## Version 1.1.0
 
 Open Settings with **Ctrl+,** to adjust the sidebar delay from 100 to 1,000 ms. Kaze can retry a committed HTTP(S) GET after a renderer crash, with a one-minute cooldown. Hidden tabs wait until selected. This does not restore form data.
@@ -137,7 +141,7 @@ Ghost upgrades typed HTTP addresses to HTTPS and refuses insecure navigation eve
 
 Open **Settings** with Ctrl+, and set **Maximum live tabs** to 2 for a small working set. Zero is unlimited. When over the target, Kaze unloads the oldest eligible background tab first. Pinned, loading, audible and visible pages are protected, so this is a soft limit. A sleeping tab keeps its URL and reloads on selection. Save forms and edits before enabling this feature.
 
-The home screen releases the decoded wallpaper after 1.5 seconds without repainting. The original artwork stays embedded in the executable. The sleep timer runs only when a sleep interval or tab limit is enabled and immediate Memory Saver is off.
+The home screen releases the decoded wallpaper after 1.5 seconds without repainting. The original artwork stays embedded in the executable. Background checks run when a background page exists and a sleep policy is active.
 
 A dimmed tab with a moon icon loads when selected. For the smallest working set choose **1** under Maximum live tabs. Choose **2** if you often switch back and forth. Leave the immediate Memory Saver option off when using the limit so pinned and audible tabs stay protected.
 
@@ -186,5 +190,5 @@ The tab and navigation logic in browser.rt targets [Rattle's Rust dialect](https
 * Run `./build.sh` with a Rust 2024 compiler, cc, xxd, pkg-config and development headers for the runtime libraries. This runs address tests before building the optimized executable. With rustup and no default version use `RUSTUP_TOOLCHAIN=1.99.1 ./build.sh` if installed.
 * Run `./test.sh` on a graphical display with the same build dependencies and Python 3 for the local HTTP fixture. It uses temporary profiles and disables GStreamer plug-in discovery for this non-media test.
 * The experimental `RATTLE_ROOT=/path/to/rattle/rattle ./build-rattle.sh` stages a Bazel package inside a [bootstrapped Rattle checkout](https://github.com/anthropics/rattle/tree/main/rattle). This untested target requests an unproved build and may need dialect or linker adjustments. It follows upstream revision 3237c1496bb7566637d2bacf51c67d8c984d4e56.
-* Run `python3 bench.py --runs 3` on Linux with a graphical display to measure summed process-tree PSS for the idle private home page and one local page with four deferred URLs. The benchmark reports MiB after eight and four seconds respectively. Use `--compare` in the full checkout to include the Python prototype.
+* Run `python3 bench.py --runs 3` on Linux with a graphical display to measure summed process-tree PSS for the idle private home page and one local page with four deferred URLs. The benchmark reports MiB after eight and four seconds respectively. Use `--baseline /usr/bin/kaze-browser --runs 2` to compare a previous build in alternating order with fresh profiles. Use `--compare` in the full checkout to include the Python prototype.
 * Run `python3 bench.py --live` to compare five visited local pages with no tab limit, a limit of two and a limit of one. It compiles a temporary GTK helper to send Ctrl+Tab to the executable in isolated profiles and samples PSS five seconds after the fifth page loads. This requires a C compiler, pkg-config and GTK 3 headers.

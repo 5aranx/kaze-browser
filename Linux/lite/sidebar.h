@@ -56,7 +56,7 @@ static void organize(GtkMenuItem *item,gpointer data) {
         return;
     }
     if(action==56){
-        if(web && web!=view && web!=companion){discard(source_index);release_unused_memory(NULL);}
+        if(web && web!=view && web!=companion){discard(source_index);schedule_trim();}
         return;
     }
     if (action==41 || action==49 || action==50) {

@@ -317,16 +317,26 @@ static gboolean drive(gpointer unused) {
         g_object_set_data(G_OBJECT(companion),"idle",GSIZE_TO_POINTER(1));
         sleep_idle(NULL);
         g_assert(companion);
+        g_assert(may_evict(TRUE,3,2,G_USEC_PER_SEC));
+        g_assert(!may_evict(TRUE,2,2,G_USEC_PER_SEC));
+        g_assert(!may_evict(TRUE,2,0,59LL*G_USEC_PER_SEC));
+        g_assert(may_evict(TRUE,2,0,60LL*G_USEC_PER_SEC));
+        schedule_trim();
+        guint scheduled=trim_source;
+        schedule_trim();
+        g_assert(scheduled && scheduled==trim_source);
         live_limit=1;
         sleep_minutes=0;
         sleep_idle(NULL);
         g_assert(companion);
         toggle_pair();
+        schedule_sleep();
+        g_assert(sleep_timer);
         sleep_idle(NULL);
         g_assert(!views->pdata[2] && view==first);
         sleep_minutes=5;
         schedule_sleep();
-        g_assert(sleep_timer);
+        g_assert(!sleep_timer);
         send_event(102);
         break;
     case 9:

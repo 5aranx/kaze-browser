@@ -40,8 +40,10 @@ def memory(pid):
 
 os.chdir(Path(__file__).resolve().parent)
 parser=argparse.ArgumentParser()
-parser.add_argument("--compare",action="store_true",help="Include the earlier Python port")
-parser.add_argument("--live",action="store_true",help="Visit five tabs with and without live limits")
+mode=parser.add_mutually_exclusive_group()
+mode.add_argument("--baseline",type=Path,help="Compare an earlier Kaze executable in alternating order")
+mode.add_argument("--compare",action="store_true",help="Include the earlier Python port")
+mode.add_argument("--live",action="store_true",help="Visit five tabs with and without live limits")
 parser.add_argument("--runs",type=int,default=1,choices=range(1,11))
 args=parser.parse_args()
 server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
@@ -75,20 +77,28 @@ if args.live:
                 p.terminate()
                 p.wait()
     raise SystemExit
-for count in (0, 5)*args.runs:
-    for exe in (("./kaze", "../search-browser") if args.compare else ("./kaze",)):
+binaries=["./kaze"]
+if args.baseline:
+    binaries.append(str(args.baseline.resolve(strict=True)))
+elif args.compare:
+    binaries.append("../search-browser")
+for trial,count in enumerate((0,5)*args.runs):
+    for exe in (binaries if trial//2%2==0 else binaries[::-1]):
         hits = set()
         urls = [f"http://127.0.0.1:{server.server_port}/page{i}" for i in range(count)]
-        p = subprocess.Popen([exe, "--private", *urls])
-        try:
-            deadline = time.monotonic() + 35
-            while len(hits) < (min(count, 1) if exe.startswith("./") else count):
-                assert p.poll() is None and time.monotonic() < deadline, (exe, hits)
-                time.sleep(.1)
-            time.sleep(8 if count == 0 else 4)
-            assert p.poll() is None
-            print(exe, count, len(hits), round(memory(p.pid)/1024, 1), "MiB PSS", flush=True)
-        finally:
-            p.terminate()
-            p.wait()
-            time.sleep(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            env=dict(os.environ, XDG_CACHE_HOME=tmp+"/cache", XDG_DATA_HOME=tmp+"/data",
+                     XDG_CONFIG_HOME=tmp+"/config", GSETTINGS_BACKEND="memory")
+            p = subprocess.Popen([exe, "--private", *urls],env=env)
+            try:
+                deadline = time.monotonic() + 35
+                while len(hits) < (count if exe=="../search-browser" else min(count,1)):
+                    assert p.poll() is None and time.monotonic() < deadline, (exe, hits)
+                    time.sleep(.1)
+                time.sleep(8 if count == 0 else 4)
+                assert p.poll() is None
+                print(exe, count, len(hits), round(memory(p.pid)/1024, 1), "MiB PSS", flush=True)
+            finally:
+                p.terminate()
+                p.wait()
+                time.sleep(1)

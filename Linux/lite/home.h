@@ -11,7 +11,7 @@ static void release_art(GtkWidget *widget, gpointer unused) {
 static gboolean expire_art(gpointer unused) {
     art_timer=0;
     release_art(NULL,NULL);
-    release_unused_memory(NULL);
+    schedule_trim();
     return G_SOURCE_REMOVE;
 }
 static gboolean paint_home(GtkWidget *widget, cairo_t *cr, gpointer unused) {

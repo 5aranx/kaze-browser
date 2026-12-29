@@ -73,7 +73,7 @@ static void task_manager(void) {
         if(answer==2 && (guint)i<views->len){
             WebKitWebView *w=views->pdata[i];
             if(w && w!=view && w!=companion && !playing(w) && !wk.web_view_is_loading(w)){
-                discard(i);release_unused_memory(NULL);
+                discard(i);schedule_trim();
             } else gtk_widget_error_bell(window);
         }
     }

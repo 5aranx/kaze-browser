@@ -23,11 +23,18 @@ static guint live_limit, sleep_timer;
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
+static guint trim_source;
 static gboolean release_unused_memory(gpointer unused) {
+    trim_source=0;
 #ifdef __GLIBC__
     malloc_trim(0);
 #endif
     return G_SOURCE_REMOVE;
+}
+// Reclaim once per burst, after GTK and WebKit have processed widget destruction.
+static void schedule_trim(void) {
+    if(!trim_source)
+        trim_source=g_timeout_add_full(G_PRIORITY_LOW,250,release_unused_memory,NULL,NULL);
 }
 static gboolean reduce_motion, right_rail;
 static WebKitWebView *companion;
@@ -190,7 +197,7 @@ static void discard(guint i) {
 void ui_drop(int index) {
     if ((guint)index < views->len) {
         discard(index);
-        g_idle_add(release_unused_memory,NULL);
+        schedule_trim();
         g_ptr_array_remove_index(views, index);
     }
 }
@@ -206,7 +213,7 @@ static void suspend_others(void) {
         discard(i);
         removed=TRUE;
     }
-    if(removed)g_idle_add(release_unused_memory,NULL);
+    if(removed)schedule_trim();
 }
 typedef struct {
     gint64 since;
@@ -215,6 +222,9 @@ typedef struct {
 static gint oldest_first(gconstpointer a,gconstpointer b) {
     const IdleTab *x=a,*y=b;
     return (x->since>y->since)-(x->since<y->since);
+}
+static gboolean may_evict(gboolean pressure,guint live,guint cap,gint64 age) {
+    return !pressure || (cap && live>cap) || age>=60LL*G_USEC_PER_SEC;
 }
 static gboolean sleep_idle(gpointer unused) {
     if(saver){suspend_others();return TRUE;}
@@ -237,8 +247,6 @@ static gboolean sleep_idle(gpointer unused) {
             live--;
             removed++;
         } else if(limit && live>limit) {
-            // Pressure alone must not evict a tab the user just switched away from.
-            if(pressure && (!live_limit || live<=live_limit) && now-since<60LL*G_USEC_PER_SEC)continue;
             IdleTab tab={since,i};
             g_array_append_val(candidates,tab);
         }
@@ -246,17 +254,37 @@ static gboolean sleep_idle(gpointer unused) {
     if(limit && live>limit) {
         g_array_sort(candidates,oldest_first);
         for(guint i=0;i<candidates->len && live>limit;i++) {
-            discard(g_array_index(candidates,IdleTab,i).index);
+            IdleTab tab=g_array_index(candidates,IdleTab,i);
+            // Recheck the cap after each discard. Remaining candidates are younger.
+            if(!may_evict(pressure,live,live_limit,now-tab.since))break;
+            discard(tab.index);
             removed++;
             live--;
         }
     }
-    if(removed) release_unused_memory(NULL);
+    if(removed) schedule_trim();
     return TRUE;
 }
-static void schedule_sleep(void) {
-    if(sleep_timer) g_source_remove(sleep_timer);
+static gboolean has_background_view(void) {
+    for(guint i=0;i<views->len;i++) {
+        WebKitWebView *w=views->pdata[i];
+        if(w && w!=view && w!=companion)return TRUE;
+    }
+    return FALSE;
+}
+static gboolean sleep_check(gpointer unused) {
+    sleep_idle(NULL);
+    if(has_background_view())return G_SOURCE_CONTINUE;
     sleep_timer=0;
-    if(saver || adaptive || feather || sleep_minutes || live_limit)
-        sleep_timer=g_timeout_add_seconds(30,sleep_idle,NULL);
+    return G_SOURCE_REMOVE;
+}
+static void schedule_sleep(void) {
+    gboolean needed=(saver || adaptive || feather || sleep_minutes || live_limit)
+        && has_background_view();
+    if(needed && !sleep_timer)
+        sleep_timer=g_timeout_add_seconds(30,sleep_check,NULL);
+    else if(!needed && sleep_timer){
+        g_source_remove(sleep_timer);
+        sleep_timer=0;
+    }
 }

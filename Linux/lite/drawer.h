@@ -18,15 +18,17 @@ static gboolean place_drawer(GtkOverlay *overlay, GtkWidget *child,
   return TRUE;
 }
 static void drawer_position(double fraction) {
+  int width = expanded_width + 8;
+  gboolean same_pixel = (int)(width * drawer_fraction + .5) == (int)(width * fraction + .5);
   drawer_fraction = fraction;
+  if (same_pixel && fraction > 0 && fraction < 1 && gtk_widget_get_visible(panel))
+    return;
   gtk_widget_set_visible(panel, fraction > 0);
   gtk_widget_queue_allocate(gtk_widget_get_parent(panel));
 }
 static gboolean drawer_frame(GtkWidget *widget, GdkFrameClock *clock,
                              gpointer data) {
   gint64 now = gdk_frame_clock_get_frame_time(clock);
-  if (!drawer_start)
-    drawer_start = now;
   double duration = (drawer_open ? 3000. : 2450.) * speed *
                     MAX(.35, fabs(drawer_open - drawer_from));
   double t = CLAMP((now - drawer_start) / duration, 0., 1.);
@@ -44,7 +46,7 @@ static void move_drawer(gboolean open, gboolean animate) {
   drawer_tick = 0;
   drawer_open = open;
   drawer_from = drawer_fraction;
-  drawer_start = 0;
+  drawer_start = g_get_monotonic_time();
   if (!animate || !motion_enabled() || drawer_from == open ||
       !gtk_widget_get_mapped(window)) {
     drawer_position(open);

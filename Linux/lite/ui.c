@@ -77,7 +77,7 @@ static void loaded(WebKitWebView *w, WebKitLoadEvent stage, gpointer unused) {
         static gboolean warmed;
         if(!warmed) {
             warmed=TRUE;
-            g_timeout_add_seconds(1,release_unused_memory,NULL);
+            schedule_trim();
         }
     }
     if (w == view) {
@@ -303,6 +303,7 @@ static void end_pair(void) {
         gtk_widget_hide(GTK_WIDGET(companion));
         g_object_set_data(G_OBJECT(companion),"idle",GSIZE_TO_POINTER(g_get_monotonic_time()));
         companion=NULL;
+        schedule_sleep();
     }
     gtk_button_set_label(GTK_BUTTON(split_item),"Split with next tab");
 }
@@ -1484,7 +1485,7 @@ static void finish_peek(GtkWidget *button,gpointer data){
     gtk_widget_destroy(peek_card);
     gtk_widget_destroy(peek_back);
     if(view)gtk_widget_grab_focus(GTK_WIDGET(view));
-    g_idle_add(release_unused_memory,NULL);
+    schedule_trim();
 }
 static gboolean outside_peek(GtkWidget *w,GdkEventButton *e,gpointer data){
     finish_peek(NULL,NULL);
@@ -1619,6 +1620,7 @@ void ui_show(int index, const unsigned char *url, size_t len, int reset) {
     if(view) g_object_set_data(G_OBJECT(view),"idle",NULL);
     if (saver)
         suspend_others();
+    schedule_sleep();
     g_autofree char *s = len ? g_strndup((const char *)url, len) : g_strdup("");
     if (len && !(view && reset)) {
         char *safe = protect_url(s);
