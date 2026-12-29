@@ -436,6 +436,7 @@ void ui_start(int priv) {
     gtk_button_clicked(GTK_BUTTON(fold));
     while (slide_tick) g_main_context_iteration(NULL,TRUE);
     g_assert(compact);
+    g_assert(gtk_widget_get_visible(compact_new));
     ui_row(4097, (const unsigned char *)"Test", 4, 1);
     gtk_widget_show_all(rows);
     GList *items = gtk_container_get_children(GTK_CONTAINER(rows));
@@ -447,6 +448,7 @@ void ui_start(int priv) {
     g_assert_cmpint(gtk_widget_get_margin_top(content_frame),==,gtk_widget_get_margin_bottom(content_frame));
     g_assert(gtk_widget_get_visible(title));
     g_assert(gtk_widget_get_parent(rail) == panel);
+    g_assert(gtk_widget_get_visible(fold) && !gtk_widget_get_visible(compact_new));
     GdkEventCrossing enter = {.type = GDK_ENTER_NOTIFY};
     GdkEventCrossing leave = {.type = GDK_LEAVE_NOTIFY};
     // Only synthetic crossings should drive this timer test on a live desktop.
@@ -532,6 +534,8 @@ void ui_start(int priv) {
     if (!private_mode && !g_getenv("CHECK_RESTORE")) {
         g_autoptr(GString) scope = g_string_new(NULL);
         g_assert(ext_import(g_getenv("FIXTURE"), "fixture", scope));
+        g_autofree char *localized=g_key_file_get_string(ext_db,"fixture","name",NULL);
+        g_assert_cmpstr(localized,==,"Fixture");
     }
     g_timeout_add(150, drive, NULL);
 }

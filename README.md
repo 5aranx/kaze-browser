@@ -6,9 +6,14 @@ Kaze is a lightweight Linux browser built with GTK 3 and WebKitGTK. Choose Dusk 
 
 ![Kaze’s Mount Fuji home page with auto-hide enabled](preview.png)
 
-## Kaze 1.0.1 for Linux
+## Kaze 1.1.0 for Linux
+
+Press **Ctrl+,** to tune the sidebar delay and memory settings. Kaze can retry eligible pages once after a renderer crash. Background pages wait until you select them.
 
 ### Arch Linux
+
+The Arch package includes optional weekly EasyList updates. With Python installed, run `systemctl --user enable --now kaze-browser-filters.timer` or run `kaze-browser-update-filters` for a single refresh.
+
 
 Run this command in a terminal on x86_64 Arch Linux. It installs Kaze and any missing dependencies **without a full system upgrade**.
 
@@ -48,11 +53,11 @@ Use the [setup script](packaging/arch/setup-repo.sh) to initialize just the Kaze
 
 #### Standalone Arch package
 
-Download the [x86_64 pacman package](https://github.com/5aranx/kaze-browser/releases/download/v1.0.1/kaze-browser-bin-1.0.1-1-x86_64.pkg.tar.zst) and its [SHA-256 checksum](https://github.com/5aranx/kaze-browser/releases/download/v1.0.1/kaze-browser-bin-1.0.1-1-x86_64.pkg.tar.zst.sha256) into the same directory. Then run
+Download the [x86_64 pacman package](https://github.com/5aranx/kaze-browser/releases/download/v1.1.0/kaze-browser-bin-1.1.0-1-x86_64.pkg.tar.zst) and its [SHA-256 checksum](https://github.com/5aranx/kaze-browser/releases/download/v1.1.0/kaze-browser-bin-1.1.0-1-x86_64.pkg.tar.zst.sha256) into the same directory. Then run
 
 ```sh
-sha256sum -c kaze-browser-bin-1.0.1-1-x86_64.pkg.tar.zst.sha256 &&
-sudo pacman -U ./kaze-browser-bin-1.0.1-1-x86_64.pkg.tar.zst
+sha256sum -c kaze-browser-bin-1.1.0-1-x86_64.pkg.tar.zst.sha256 &&
+sudo pacman -U ./kaze-browser-bin-1.1.0-1-x86_64.pkg.tar.zst
 ```
 
 Launch with `kaze-browser`. This standalone package is distributed through GitHub. Install new package files with `pacman -U` to upgrade. Choose either this package or the per-user installer to avoid duplicate launchers. [Arch build files](packaging/arch)
@@ -79,7 +84,7 @@ The installer adds a desktop launcher for your account. You can also run `./kaze
 | Memory | Use Customize Kaze to adjust automatic sleeping under memory pressure. |
 | Ad filtering | Leave Block ads and trackers enabled. Reload after changing exceptions. |
 
-On an x86_64 Linux headless Weston run, Kaze used **24.2 MiB** at the private home page and **219.7 MiB** with one local page loaded and four deferred tabs. These are single-run process-tree PSS measurements from `python3 bench.py`. Active sites, video, GPU settings and shared libraries affect the result.
+In two headless Weston runs on x86_64 Linux, Kaze 1.1.0 used **23.7–23.9 MiB** at the private home page and **195.4–207.8 MiB** with one local page loaded and four deferred tabs. These are process-tree PSS measurements from `python3 bench.py`. Active sites, video, GPU settings and shared libraries affect the result.
 
 ## 0.8.0 · Native workspace preview
 
@@ -115,7 +120,7 @@ The sidebar now animates between widths and centers icons in compact mode. The f
 
 Press **Ctrl+T** to search or open a URL in a new tab. Use **↑/↓** to choose a suggestion and **Enter** to open it. **Tab** switches to browser commands, including New blank tab for the Fuji home page. **Esc** cancels.
 
-Drag the divider to resize the sidebar. **Ctrl+S** collapses it to a narrow rail. **Ctrl+Alt+S** hides both bars until you move the pointer to the left or top edge.
+Drag the divider to resize the sidebar. **Ctrl+S** collapses it to a narrow rail. **Ctrl+Alt+S** hides both bars until you move the pointer to the left or top edge. Set the sidebar delay in Settings (Ctrl + comma).
 
 ## Highlights
 
@@ -171,7 +176,7 @@ Required host libraries are GTK 3, JSON-GLib, and WebKitGTK 4.1. The source uses
 
 ## Extension scope
 
-Kaze can load local unpacked content scripts and stylesheets after approval. It intentionally does not implement the Chrome Web Store, `chrome.*` APIs, background workers, popups, or native messaging. This keeps the browser small and the supported surface clear.
+Kaze can load local unpacked content scripts and stylesheets after approval. It supports runtime ID, manifest lookup and basic localization. It does not implement the Chrome Web Store, background workers, popups, or native messaging. This keeps the browser small and the supported surface clear.
 
 ## Website and source
 

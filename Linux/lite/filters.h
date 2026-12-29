@@ -56,6 +56,7 @@ static const char rules[] = "["
 ",{\"trigger\":{\"url-filter\":\"^https?://([^/]+\\\\.)?smartclip\\\\.net[:/]\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}"
 ",{\"trigger\":{\"url-filter\":\"^https?://([^/]+\\\\.)?imrworldwide\\\\.com[:/]\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}"
 ",{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"css-display-none\",\"selector\":\".adsbygoogle, ins.adsbygoogle, [id^=\\\"google_ads_\\\"], [id^=\\\"div-gpt-ad\\\"], [id^=\\\"taboola-\\\"], #taboola-below-article, iframe[src*=\\\"doubleclick.net\\\"], iframe[src*=\\\"googlesyndication\\\"], iframe[src*=\\\"amazon-adsystem\\\"], .ad-slot, .ad-slot-container, .top-banner-ad-container, .ad-leaderboard, .ad-billboard, .ad-giga, .ad-mpu, .ad-mrec, .ad-unit, .adunit, .adslot, .dfp-ad, .gpt-ad, .w_ad\"}}"
+",{\"trigger\":{\"url-filter\":\".*\",\"if-domain\":[\"youtube.com\",\"*.youtube.com\"]},\"action\":{\"type\":\"css-display-none\",\"selector\":\"ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer, ytd-display-ad-renderer, ytd-in-feed-ad-layout-renderer, ytd-banner-promo-renderer, ytd-companion-slot-renderer, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer\"}}"
 "]";
 static WebKitUserContentFilter *filter;
 static gboolean preparing, failed;
@@ -88,8 +89,9 @@ static void youtube_script(WebKitUserContentManager *m) {
 static void set_filter(WebKitWebView *w) {
     g_autofree char *host=site_host(w);
     gboolean block=filter && shield && !(host && g_hash_table_contains(allowed,host));
-    if(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"blocking"))==block) return;
-    g_object_set_data(G_OBJECT(w),"blocking",GINT_TO_POINTER(block));
+    const char *id=block ? wk.user_content_filter_get_identifier(filter) : NULL;
+    if(!g_strcmp0(g_object_get_data(G_OBJECT(w),"blocking"),id))return;
+    g_object_set_data_full(G_OBJECT(w),"blocking",g_strdup(id),g_free);
     WebKitUserContentManager *m = wk.web_view_get_user_content_manager(w);
     wk.user_content_manager_remove_all_filters(m);
     if (block) wk.user_content_manager_add_filter(m,filter);
@@ -156,32 +158,49 @@ static GBytes *domain_rules(char **hosts) {
     g_string_append_c(json,']');
     return g_string_free_to_bytes(json);
 }
+static GFileMonitor *rules_monitor;
+static guint refresh_source;
+static void load_rules(gboolean refresh);
+static gboolean refresh_rules(gpointer unused) {
+    if(preparing)return G_SOURCE_CONTINUE;
+    refresh_source=0;
+    if(shield)load_rules(TRUE);
+    return G_SOURCE_REMOVE;
+}
+static void rules_changed(GFileMonitor *monitor,GFile *file,GFile *other,
+                          GFileMonitorEvent event,gpointer data) {
+    if(!refresh_source)refresh_source=g_timeout_add(750,refresh_rules,NULL);
+}
 static void filter_ready(GObject *store, GAsyncResult *result, gpointer data) {
     g_autoptr(GError) err = NULL;
     WebKitUserContentFilterStore *cache = (WebKitUserContentFilterStore *)store;
+    WebKitUserContentFilter *next=NULL;
     if (!data) {
-        filter = wk.user_content_filter_store_load_finish(cache,result,NULL);
+        next = wk.user_content_filter_store_load_finish(cache,result,NULL);
         char **hosts=g_object_get_data(store,"updated-domains");
-        if(!filter && hosts){
+        if(!next && hosts){
             g_autoptr(GBytes) all=domain_rules(hosts);
             wk.user_content_filter_store_save(cache,g_object_get_data(store,"update-key"),all,
                 NULL,filter_ready,GINT_TO_POINTER(3));
             return;
         }
-        if (!filter) {
+        if (!next) {
             g_autoptr(GBytes) all = domain_rules(NULL);
             wk.user_content_filter_store_save(cache,FILTER_KEY,all,NULL,filter_ready,GINT_TO_POINTER(1));
             return;
         }
     } else {
-        filter = wk.user_content_filter_store_save_finish(cache,result,&err);
-        if(!filter && GPOINTER_TO_INT(data)==3){
+        next = wk.user_content_filter_store_save_finish(cache,result,&err);
+        if(!next && filter){
+            preparing=FALSE;
+            g_warning("Filter update rejected, keeping the active list: %s",err->message);
+        } else if(!next && GPOINTER_TO_INT(data)==3){
             g_warning("Using bundled domains after filter update failure: %s",err->message);
             g_object_set_data(store,"updated-domains",NULL);
             wk.user_content_filter_store_load(cache,FILTER_KEY,NULL,filter_ready,NULL);
             return;
         }
-        if (!filter && GPOINTER_TO_INT(data)==1) {
+        if (!next && !filter && GPOINTER_TO_INT(data)==1) {
             g_warning("Extended blocking unavailable: %s",err->message);
             g_autoptr(GBytes) base = g_bytes_new_static(rules,sizeof rules-1);
             wk.user_content_filter_store_save(cache,"base",base,NULL,filter_ready,GINT_TO_POINTER(2));
@@ -189,6 +208,11 @@ static void filter_ready(GObject *store, GAsyncResult *result, gpointer data) {
         }
     }
     preparing=FALSE;
+    if(next) {
+        if(filter)wk.user_content_filter_unref(filter);
+        filter=next;
+        failed=FALSE;
+    }
     if (!filter) {
         failed=TRUE;
         g_warning("Blocker unavailable: %s",err->message);
@@ -202,15 +226,29 @@ static void filter_ready(GObject *store, GAsyncResult *result, gpointer data) {
         if (pending) wk.web_view_load_uri(w,pending);
     }
 }
-static void prepare_filter(void) {
-    if (!shield || preparing || filter || failed) return;
+static void load_rules(gboolean refresh) {
+    char *key=NULL;
+    char **hosts=updated_domains(&key);
+    if(refresh && (!key || (filter && !strcmp(key,wk.user_content_filter_get_identifier(filter))))) {
+        g_strfreev(hosts);
+        g_free(key);
+        return;
+    }
     preparing=TRUE;
     g_autofree char *dir=g_build_filename(g_get_user_cache_dir(),"SearchLite","filters",NULL);
     WebKitUserContentFilterStore *store=wk.user_content_filter_store_new(dir);
-    char *key=NULL;
-    char **hosts=updated_domains(&key);
     g_object_set_data_full(G_OBJECT(store),"updated-domains",hosts,(GDestroyNotify)g_strfreev);
     g_object_set_data_full(G_OBJECT(store),"update-key",key,g_free);
     wk.user_content_filter_store_load(store,key?key:FILTER_KEY,NULL,filter_ready,NULL);
     g_object_unref(store);
+}
+static void prepare_filter(void) {
+    if(!shield || preparing || failed)return;
+    if(!rules_monitor) {
+        g_autofree char *path=g_build_filename(g_get_user_data_dir(),"Kaze","easylist.hosts",NULL);
+        g_autoptr(GFile) file=g_file_new_for_path(path);
+        rules_monitor=g_file_monitor_file(file,G_FILE_MONITOR_NONE,NULL,NULL);
+        if(rules_monitor)g_signal_connect(rules_monitor,"changed",G_CALLBACK(rules_changed),NULL);
+    }
+    load_rules(filter!=NULL);
 }

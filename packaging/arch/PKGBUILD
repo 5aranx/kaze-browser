@@ -1,5 +1,5 @@
 pkgname=kaze-browser-bin
-pkgver=1.0.1
+pkgver=1.1.0
 pkgrel=1
 pkgdesc='Lightweight WebKitGTK browser with vertical tabs, workspaces and content filtering'
 arch=('x86_64')
@@ -8,21 +8,23 @@ license=('MIT' 'GPL-3.0-only' 'CC-BY-SA-3.0')
 depends=('glibc' 'gcc-libs' 'gtk3' 'glib2' 'cairo' 'gdk-pixbuf2' 'json-glib' 'webkit2gtk-4.1>=2.40')
 optdepends=('gst-plugins-good: additional media playback support'
             'gst-libav: additional audio and video codecs'
-            'python: manual EasyList updates')
+            'python: EasyList updates')
 provides=("kaze-browser=$pkgver")
 conflicts=('kaze-browser')
 options=('!strip' '!debug')
-source=("$url/releases/download/v$pkgver/Kaze-$pkgver-arch-x86_64.tar.gz"
+source=("Kaze-$pkgver-x86_64.tar.gz::$url/releases/download/v$pkgver/Kaze-x86_64.tar.gz"
         'kaze-browser.desktop')
-sha256sums=('41ba2be13bb77b0cb6de7a6fe38c81db454a3bd143f4d93077b804339b43e007'
-            'fdb97f1f14a7530d3b602c038514c87bac5862e8a6333c65727038df66414a75')
+sha256sums=('f41635a021a4a180bc728fafe33940680b35c4a4063766db5950a45da6f4bb84'
+            'b9a3f2b33b8ab80a2b4499d746347b07a270d62e5c0e48ab3c2bad1916af0f87')
 
 package() {
     install -Dm644 kaze-browser.desktop "$pkgdir/usr/share/applications/kaze-browser.desktop"
     install -Dm644 Kaze/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-    cd Kaze/Linux/lite
+    cd Kaze
     install -Dm755 kaze "$pkgdir/usr/bin/kaze-browser"
     install -Dm755 kaze-update-filters "$pkgdir/usr/bin/kaze-browser-update-filters"
+    install -Dm644 kaze-filters.timer "$pkgdir/usr/lib/systemd/user/kaze-browser-filters.timer"
+    sed 's|^ExecStart=.*|ExecStart=/usr/bin/kaze-browser-update-filters|' kaze-filters.service > "$pkgdir/usr/lib/systemd/user/kaze-browser-filters.service"
     install -Dm644 kaze.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/kaze-browser.svg"
     install -Dm644 kaze-icon.png "$pkgdir/usr/share/icons/hicolor/64x64/apps/kaze-browser.png"
     install -Dm644 COPYING-uAssets "$pkgdir/usr/share/licenses/$pkgname/COPYING-uAssets"

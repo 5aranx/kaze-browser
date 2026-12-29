@@ -1,5 +1,5 @@
 // Unpacked extensions: persist only approved, immutable snapshots of content scripts.
-// No background pages, chrome.* bindings, or access to local files at runtime.
+// Only read-only manifest and locale helpers. No background pages or runtime file access.
 #pragma once
 #include <json-glib/json-glib.h>
 #include <stdlib.h>
@@ -20,6 +20,31 @@ static void extensions_init(void) {
     }
 }
 
+static char *ext_quote(const char *value) {
+    g_autoptr(JsonNode) node=json_node_new(JSON_NODE_VALUE);
+    json_node_set_string(node,value);
+    return json_to_string(node,FALSE);
+}
+
+static char *ext_api(const char *id) {
+    g_autofree char *manifest=g_key_file_get_string(ext_db,id,"manifest",NULL);
+    if(!manifest)return NULL; // Existing snapshots keep their original behavior.
+    g_autofree char *messages=g_key_file_get_string(ext_db,id,"messages",NULL);
+    g_autofree char *m=ext_quote(manifest),*l=ext_quote(messages?messages:"{}"),*key=ext_quote(id);
+    return g_strconcat(
+        "(()=>{if(globalThis.browser?.runtime)return;"
+        "const manifest=",m,",messages=JSON.parse(",l,");"
+        "const api={runtime:{id:",key,",getManifest:()=>JSON.parse(manifest)},"
+        "i18n:{getUILanguage:()=>navigator.language,getMessage:(name,values=[])=>{"
+        "if(name==='@@ui_locale')return navigator.language.replace('-','_');"
+        "const item=messages[name];if(typeof item?.message!=='string')return '';"
+        "const args=Array.isArray(values)?values:[values];"
+        "const vars=Object.entries(item.placeholders||{});"
+        "return item.message.replace(/\\$(\\w+)\\$/g,(_,n)=>vars.find(([k])=>k.toLowerCase()===n.toLowerCase())?.[1]?.content ?? '')"
+        ".replace(/\\$(\\d+|\\$)/g,(_,i)=>i==='$'?'$':args[Number(i)-1] ?? '');}}};"
+        "globalThis.browser=api;globalThis.chrome=api;})();",NULL);
+}
+
 static void extensions_apply(WebKitUserContentManager *manager) {
     if (private_mode || !ext_db)
         return;
@@ -28,6 +53,7 @@ static void extensions_apply(WebKitUserContentManager *manager) {
         if (!g_key_file_get_boolean(ext_db, *id, "enabled", NULL))
             continue;
         int count = g_key_file_get_integer(ext_db, *id, "count", NULL);
+        g_autofree char *api=ext_api(*id);
         for (int i = 0; i < count && i < 128; ++i) {
             char key[32];
 #define EXT_LIST(field)                                                                            \
@@ -48,6 +74,12 @@ static void extensions_apply(WebKitUserContentManager *manager) {
             WebKitUserScriptInjectionTime when = (flags & 2)
                                                      ? WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START
                                                      : WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END;
+            if(api && js && js[0]) {
+                WebKitUserScript *init=wk.user_script_new_for_world(api,frames,when,*id,
+                    (const char *const *)allow,(const char *const *)deny);
+                wk.user_content_manager_add_script(manager,init);
+                wk.user_script_unref(init);
+            }
             for (char **src = js; src && *src; src++) {
                 WebKitUserScript *script = wk.user_script_new_for_world(
                     *src, frames, when, *id, (const char *const *)allow, (const char *const *)deny);
@@ -114,6 +146,24 @@ static gboolean ext_import(const char *root, const char *id, GString *scope) {
     JsonObject *obj = json_node_get_object(node);
     gint64 version = json_object_get_int_member_with_default(obj, "manifest_version", 0);
     const char *name = json_object_get_string_member_with_default(obj, "name", NULL);
+    const char *locale=json_object_get_string_member_with_default(obj,"default_locale",NULL);
+    g_autoptr(JsonParser) catalog=json_parser_new();
+    if(locale){
+        if(!g_regex_match_simple("\\A[A-Za-z0-9_-]{1,32}\\z",locale,0,0))return FALSE;
+        g_autofree char *file=g_build_filename("_locales",locale,"messages.json",NULL);
+        g_autofree char *messages=ext_read(root,file,&budget);
+        if(!messages || !json_parser_load_from_data(catalog,messages,-1,NULL))return FALSE;
+        JsonNode *data=json_parser_get_root(catalog);
+        if(!data || !JSON_NODE_HOLDS_OBJECT(data))return FALSE;
+        if(name && strlen(name)>8 && g_str_has_prefix(name,"__MSG_") && g_str_has_suffix(name,"__")){
+            g_autofree char *key=g_strndup(name+6,strlen(name)-8);
+            JsonNode *entry=json_object_get_member(json_node_get_object(data),key);
+            if(!entry || !JSON_NODE_HOLDS_OBJECT(entry))return FALSE;
+            name=json_object_get_string_member_with_default(json_node_get_object(entry),"message",NULL);
+        }
+        g_autofree char *canonical=json_to_string(data,FALSE);
+        g_key_file_set_string(ext_db,id,"messages",canonical);
+    }
     JsonNode *scripts = json_object_get_member(obj, "content_scripts");
     if ((version != 2 && version != 3) || !name || !*name || strlen(name) > 160 ||
         strpbrk(name, "\r\n") || !scripts || !JSON_NODE_HOLDS_ARRAY(scripts))
@@ -123,6 +173,8 @@ static gboolean ext_import(const char *root, const char *id, GString *scope) {
     if (!count || count > 128)
         return FALSE;
     g_key_file_set_string(ext_db, id, "name", name);
+    g_autofree char *canonical_manifest=json_to_string(node,FALSE);
+    g_key_file_set_string(ext_db,id,"manifest",canonical_manifest);
     g_key_file_set_integer(ext_db, id, "count", count);
     g_key_file_set_boolean(ext_db, id, "enabled", TRUE);
     for (guint i = 0; i < count; i++) {

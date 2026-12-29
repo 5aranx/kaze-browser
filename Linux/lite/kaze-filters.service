@@ -1,9 +1,13 @@
 [Unit]
 Description=Refresh Kaze EasyList domains
+StartLimitIntervalSec=6h
+StartLimitBurst=3
 
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/kaze-update-filters
 TimeoutStartSec=90
+Restart=on-failure
+RestartSec=30min
 NoNewPrivileges=yes
 UMask=0077

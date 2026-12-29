@@ -8,6 +8,19 @@ static gboolean focus_pane(GtkWidget *widget,GdkEventFocus *event,gpointer unuse
         send_event(100+i);
     return FALSE;
 }
+enum { EDGE_DWELL_MS=300 };
+static guint edge_dwell=EDGE_DWELL_MS;
+static void fold_indicator(void){
+    const char *icon=auto_hide ? "view-pin-symbolic" :
+        (compact != right_rail ? "go-next-symbolic" : "go-previous-symbolic");
+    if(auto_hide && !gtk_icon_theme_has_icon(gtk_icon_theme_get_default(),icon))
+        icon="sidebar-show-symbolic";
+    if(auto_hide && !gtk_icon_theme_has_icon(gtk_icon_theme_get_default(),icon))
+        icon="emblem-favorite-symbolic";
+    gtk_button_set_image(GTK_BUTTON(fold),gtk_image_new_from_icon_name(icon,GTK_ICON_SIZE_MENU));
+    gtk_widget_set_tooltip_text(fold,auto_hide ? "Keep controls visible" :
+        (compact ? "Expand sidebar" : "Minimize sidebar"));
+}
 static void position_rail(void) {
     gtk_widget_queue_draw(rail_symbol);
     gtk_widget_set_direction(split,right_rail ? GTK_TEXT_DIR_RTL : GTK_TEXT_DIR_LTR);
@@ -16,8 +29,7 @@ static void position_rail(void) {
     gtk_widget_set_margin_end(rail,auto_hide && right_rail ? 8 : 0);
     gtk_widget_set_margin_start(content_frame,auto_hide || right_rail ? 10 : 0);
     gtk_widget_set_margin_end(content_frame,auto_hide || !right_rail ? 10 : 0);
-    gtk_button_set_image(GTK_BUTTON(fold),gtk_image_new_from_icon_name(
-        compact != right_rail ? "go-next-symbolic" : "go-previous-symbolic",GTK_ICON_SIZE_MENU));
+    fold_indicator();
 }
 static void configure_motion(void) {
     gboolean enabled=motion_enabled();
@@ -26,25 +38,54 @@ static void configure_motion(void) {
 }
 static GtkWidget *option(GtkWidget *box,const char *title,gboolean state) {
     GtkWidget *check=gtk_check_button_new_with_label(title);
+    GtkLabel *label=GTK_LABEL(gtk_bin_get_child(GTK_BIN(check)));
+    gtk_label_set_line_wrap(label,TRUE);
+    gtk_label_set_line_wrap_mode(label,PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_max_width_chars(label,45);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(check),state);
     gtk_container_add(GTK_CONTAINER(box),check);
     return check;
+}
+static GtkWidget *settings_page(GtkWidget *stack,const char *name,const char *title) {
+    GtkWidget *scroll=gtk_scrolled_window_new(NULL,NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
+    gtk_stack_add_titled(GTK_STACK(stack),scroll,name,name);
+    GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,10);
+    gtk_container_add(GTK_CONTAINER(scroll),box);
+    gtk_container_set_border_width(GTK_CONTAINER(box),20);
+    GtkWidget *heading=gtk_label_new(title);
+    gtk_widget_set_name(heading,"settings-title");
+    gtk_label_set_xalign(GTK_LABEL(heading),0);
+    gtk_container_add(GTK_CONTAINER(box),heading);
+    return box;
+}
+static void settings_note(GtkWidget *box,const char *text) {
+    GtkWidget *note=gtk_label_new(text);
+    gtk_label_set_xalign(GTK_LABEL(note),0);
+    gtk_label_set_line_wrap(GTK_LABEL(note),TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(note),44);
+    gtk_widget_set_name(note,"settings-note");
+    gtk_container_add(GTK_CONTAINER(box),note);
 }
 static void show_settings(void) {
     GtkWidget *dialog=gtk_dialog_new_with_buttons("Kaze Settings",GTK_WINDOW(window),
         GTK_DIALOG_MODAL|GTK_DIALOG_DESTROY_WITH_PARENT,"Cancel",GTK_RESPONSE_CANCEL,
         "Save",GTK_RESPONSE_ACCEPT,NULL);
-    GtkWidget *scroll=gtk_scrolled_window_new(NULL,NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
-    gtk_window_set_default_size(GTK_WINDOW(dialog),440,560);
-    gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))),scroll,TRUE,TRUE,0);
-    GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,9);
-    gtk_container_add(GTK_CONTAINER(scroll),box);
-    gtk_container_set_border_width(GTK_CONTAINER(box),18);
-    GtkWidget *theme=option(box,"Use Mist (light) instead of Dusk (dark)",light);
+    gtk_widget_set_name(dialog,"kaze-settings");
+    gtk_window_set_default_size(GTK_WINDOW(dialog),610,530);
+    GtkWidget *layout=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
+    gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))),layout,TRUE,TRUE,0);
+    GtkWidget *stack=gtk_stack_new(),*navigation=gtk_stack_sidebar_new();
+    gtk_stack_set_transition_type(GTK_STACK(stack),motion_enabled() ?
+        GTK_STACK_TRANSITION_TYPE_CROSSFADE : GTK_STACK_TRANSITION_TYPE_NONE);
+    gtk_stack_set_transition_duration(GTK_STACK(stack),140);
+    gtk_stack_sidebar_set_stack(GTK_STACK_SIDEBAR(navigation),GTK_STACK(stack));
+    gtk_box_pack_start(GTK_BOX(layout),navigation,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(layout),stack,TRUE,TRUE,0);
+    GtkWidget *box=settings_page(stack,"Appearance","Theme and transparency");
+    GtkWidget *theme=option(box,"Use the light Mist theme",light);
     gboolean supported=supports_glass();
-    gtk_container_add(GTK_CONTAINER(box),gtk_label_new(supported?
-        "Toolbar and sidebar opacity (%)":"Transparency requires a composited display"));
+    settings_note(box,supported?"Toolbar and sidebar opacity (%)":"Transparency requires a composited display");
     GtkWidget *opacity=gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL,35,100,1);
     gtk_scale_set_digits(GTK_SCALE(opacity),0);
     gtk_range_set_value(GTK_RANGE(opacity),chrome_opacity);
@@ -53,7 +94,7 @@ static void show_settings(void) {
     g_autofree char *host=site_host(view);
     GtkWidget *pages=option(box,"Make website backgrounds translucent",transparent_sites);
     gtk_widget_set_sensitive(pages,supported);
-    gtk_container_add(GTK_CONTAINER(box),gtk_label_new("Website backdrop opacity (%) · 100 is solid"));
+    settings_note(box,"Website backdrop opacity (%) · 100 is solid");
     GtkWidget *backdrop=gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL,35,100,1);
     gtk_scale_set_digits(GTK_SCALE(backdrop),0);
     gtk_range_set_value(GTK_RANGE(backdrop),website_opacity);
@@ -65,28 +106,41 @@ static void show_settings(void) {
         g_autofree char *name=g_strdup_printf("Keep %.80s opaque",host);
         solid=option(box,name,g_hash_table_contains(solid_hosts,host));
     }
+    box=settings_page(stack,"Layout","Sidebar and controls");
+    GtkWidget *mode=gtk_combo_box_text_new();
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(mode),"Expanded sidebar");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(mode),"Compact icon rail");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(mode),"Wind · floating controls");
+    gtk_combo_box_set_active(GTK_COMBO_BOX(mode),auto_hide?2:(compact?1:0));
+    gtk_container_add(GTK_CONTAINER(box),mode);
     GtkWidget *side=option(box,"Place sidebar on the right",right_rail);
     GtkWidget *motion=option(box,"Reduce motion",reduce_motion);
+    settings_note(box,"Wind mode waits at the screen edge before revealing the sidebar. Adjust this delay in milliseconds.");
+    GtkWidget *dwell=gtk_spin_button_new_with_range(100,1000,25);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(dwell),edge_dwell);
+    gtk_container_add(GTK_CONTAINER(box),dwell);
+    settings_note(box,"Ctrl+S toggles the compact rail. Ctrl+Alt+S toggles Wind mode.");
+    box=settings_page(stack,"Privacy","Content blocking");
     GtkWidget *blocking=option(box,"Block ads and trackers",shield);
     GtkWidget *exception=NULL;
     if(host) {
         g_autofree char *label=g_strdup_printf("Allow ads on %.96s",host);
         exception=option(box,label,g_hash_table_contains(allowed,host));
     }
-    gtk_container_add(GTK_CONTAINER(box),gtk_label_new("Reload open pages after changing blocking."));
-    gtk_container_add(GTK_CONTAINER(box),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
-    gtk_container_add(GTK_CONTAINER(box),gtk_label_new("Sleep inactive tabs after (minutes, 0 = off)"));
+    settings_note(box,"Reload open pages after changing blocking. Open a website to change its individual permissions.");
+    GtkWidget *strict=option(box,"Limit WebGL fingerprinting on new pages",strict_surface);
+    if(private_mode)settings_note(box,"These settings apply to this private session only.");
+    box=settings_page(stack,"Memory","Sleeping tabs");
+    GtkWidget *low=option(box,"Sleep eligible tabs when system memory is low",adaptive);
+    settings_note(box,"Sleep inactive tabs after (minutes, 0 = off)");
     GtkWidget *delay=gtk_spin_button_new_with_range(0,1440,1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(delay),sleep_minutes);
     gtk_container_add(GTK_CONTAINER(box),delay);
-    gtk_container_add(GTK_CONTAINER(box),gtk_label_new("Maximum live tabs (0 = unlimited)"));
+    settings_note(box,"Maximum live tabs (0 = unlimited)");
     GtkWidget *limit=gtk_spin_button_new_with_range(0,100,1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(limit),live_limit);
     gtk_container_add(GTK_CONTAINER(box),limit);
-    GtkWidget *note=gtk_label_new("Sleeping tabs reload from their URLs. Active media, detected edits, loading pages and split tabs stay awake. Immediate Memory Saver can unload pinned tabs. Save work before switching.");
-    gtk_label_set_line_wrap(GTK_LABEL(note),TRUE);
-    gtk_label_set_max_width_chars(GTK_LABEL(note),44);
-    gtk_container_add(GTK_CONTAINER(box),note);
+    settings_note(box,"Sleeping tabs reload from their URLs. Active media, detected edits, loading pages and split tabs stay awake. Immediate Memory Saver can unload pinned tabs. Save work before switching.");
     gtk_widget_show_all(dialog);
     if(gtk_dialog_run(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT) {
         light=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(theme));
@@ -101,6 +155,13 @@ static void show_settings(void) {
         }
         reduce_motion=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(motion));
         right_rail=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(side));
+        edge_dwell=gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(dwell));
+        g_key_file_set_integer(session,"window","sidebarDwell",edge_dwell);
+        adaptive=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(low));
+        strict_surface=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(strict));
+        int layout_mode=gtk_combo_box_get_active(GTK_COMBO_BOX(mode));
+        if(auto_hide!=(layout_mode==2))toggle_hide(NULL,NULL);
+        if(!auto_hide && compact!=(layout_mode==1))toggle_tabs(NULL,NULL);
         position_rail();
         configure_motion();
         apply_palette();

@@ -1,5 +1,9 @@
 # Kaze content blocking
 
+## YouTube
+
+The player filter runs at document start on supported YouTube hosts. It removes known ad fields from initial player data, nested and serialized player responses, subsequent Fetch and XMLHttpRequest responses, and Shorts responses. It follows only recognized player fields to a limited depth. WebKit also hides selected promotional cards. The filter does not click buttons or change playback speed, position or volume. Ads encoded into video streams or delivered through unknown formats can still appear. Reload the tab after changing the blocking setting or a host exception.
+
 ## uBlock Origin filter data
 
 Kaze 1.0.1 ships a native WebKit conversion of [uAssets](https://github.com/uBlockOrigin/uAssets/tree/7d83b49fb0ffd6c6524a18a162c4b7b7318fc935/filters) by the uBlock Origin contributors. The adapted source list `uassets.txt` and its generated `uassets.json.gz` are distributed under [GPLv3](COPYING-uAssets). The application embeds the compressed data and uses the same on/off control and host exceptions as its other WebKit filters.
@@ -14,7 +18,9 @@ The bundled domains.json.gz is adapted from [EasyList by the EasyList authors](h
 
 ## Optional weekly updates
 
-With Python 3.8 or later, run `./kaze-update-filters` from the extracted archive to fetch the current EasyList ad server file directly from GitHub over HTTPS. This request reveals your IP address to GitHub. The updater sends no browsing history. Restart Kaze to use the updated domains. It replaces the EasyList portion only. YouTube player filtering and built-in rules ship with Kaze releases.
+With Python 3.8 or later, run `./kaze-update-filters` from the extracted archive or `kaze-browser-update-filters` for the Arch package to fetch the current EasyList ad server file directly from GitHub over HTTPS. This request reveals your IP address to GitHub. The updater sends no browsing history. It replaces the EasyList portion only. YouTube player filtering and built-in rules ship with Kaze releases.
+
+Kaze 1.1 watches for local list changes while the blocker is active. It keeps the current rules in place until WebKit compiles a replacement. Reload existing pages to apply the new rules. On filesystems without file notifications, restart Kaze. The browser itself makes no automatic list downloads. The optional weekly timer retries failed checks at 30-minute intervals, up to three attempts in six hours. Unchanged lists are left in place.
 
 To schedule weekly checks with systemd, install the following files for your user account and enable the timer.
 

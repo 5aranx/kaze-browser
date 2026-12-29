@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fetch only domain blocks. See BLOCKING.md for EasyList attribution."""
 import hashlib
+import http.client
 import os
 from pathlib import Path
 import re
@@ -28,7 +29,7 @@ def convert(data):
         raise ValueError("Filter download too large")
     hosts = set()
     for line in data.decode("utf-8").splitlines():
-        if len(line) > 256:
+        if len(line) > 256 or not line.isascii():
             continue
         match = DOMAIN.fullmatch(line.lower())
         if match and TERMS.search(match[1]):
@@ -49,19 +50,27 @@ def update():
     payload = convert(data)
     root = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "Kaze"
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = root / "easylist.hosts"
+    try:
+        with target.open("rb") as current:
+            if current.read(len(payload)+1) == payload:
+                print("Kaze EasyList is already current.")
+                return
+    except FileNotFoundError:
+        pass
     with tempfile.NamedTemporaryFile(dir=root, delete=False) as tmp:
         try:
             tmp.write(payload)
             tmp.flush()
             os.fsync(tmp.fileno())
-            os.replace(tmp.name, root / "easylist.hosts")
+            os.replace(tmp.name, target)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
-    print(f"Saved {payload.count(bytes([10])) - 1} EasyList domains for the next Kaze launch.")
+    print(f"Updated {payload.count(bytes([10])) - 1} EasyList domains. Reload open pages to apply changes.")
 
 
 if __name__ == "__main__":
     try:
         update()
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise SystemExit(f"Kaze filter update failed: {error}")

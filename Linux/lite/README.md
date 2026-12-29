@@ -4,9 +4,14 @@
 
 Run `./kaze` or `./kaze --private https://example.org` on x86-64 Linux. Kaze uses the system GTK 3, JSON-GLib and WebKitGTK 4.1 (2.40 or newer). The runtime packages on Arch Linux are `gtk3`, `json-glib` and `webkit2gtk-4.1`. Other distributions may require a local build for glibc compatibility. The executable uses no Python interpreter. Keep your system WebKitGTK updated.
 
-## Version 1.0.1
+## Version 1.1.0
+
+Open Settings with **Ctrl+,** to adjust the sidebar delay from 100 to 1,000 ms. Kaze can retry a committed HTTP(S) GET after a renderer crash, with a one-minute cooldown. Hidden tabs wait until selected. This does not restore form data.
 
 **Block ads and trackers** is on by default. Kaze uses compatible network and cosmetic rules from uBlock Origin's uAssets alongside EasyList. Open **Privacy and windows** to check status, or **Settings** to allow a host. Reload after changing rules. This is a native filter integration with [limited rule support](BLOCKING.md#ublock-origin-filter-data). It does not install the Firefox extension.
+
+
+The Arch package includes optional weekly EasyList updates. With Python installed, run `systemctl --user enable --now kaze-browser-filters.timer` or run `kaze-browser-update-filters` for a single refresh.
 
 ## Version 1.0
 
@@ -170,7 +175,7 @@ Type an HTTP(S) address or submit a Google search. Address completion uses local
 
 **Block ads and trackers** combines the original WebKit filters with EasyList and uAssets subsets. See [filter sources, license and limitations](BLOCKING.md).
 
-**Extensions** accepts local unpacked Manifest V2/V3 folders containing HTTP(S) content scripts or CSS. Select Load unpacked, review the requested sites, and approve only code you trust. Scripts can read and change those pages. Test with the included sample-extension folder and reload https://example.org/ to see a green heading with a checkmark. Reload pages after enabling, disabling or removing an extension. The manager stores a snapshot. To update it, remove and import again. Scripts run in isolated worlds. This subset has no Chrome Web Store installation, chrome.* APIs, background workers, toolbar popups or native messaging. Document idle runs at document end.
+**Extensions** accepts local unpacked Manifest V2/V3 folders containing HTTP(S) content scripts or CSS. Select Load unpacked, review the requested sites, and approve only code you trust. Scripts can read and change those pages. Test with the included sample-extension folder and reload https://example.org/ to see a green heading with a checkmark. Reload pages after enabling, disabling or removing an extension. The manager stores a snapshot. To update it, remove and import again. Scripts run in isolated worlds. Scripts can read runtime.id and use runtime.getManifest(), i18n.getUILanguage() and i18n.getMessage(). This subset has no Chrome Web Store installation, background workers, toolbar popups or native messaging. Document idle runs at document end.
 
 **Storage** keeps the existing `SearchLite` profile under the XDG data and cache folders. Only one regular profile window can run at a time. Regular browsing saves cookies, website data, settings, bookmarks and up to 1,000 history entries. Private windows use separate ephemeral contexts, a temporary in-memory library, no saved session, and no extensions. Downloaded files remain on disk. The download list lasts until exit.
 

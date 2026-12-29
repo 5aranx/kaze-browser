@@ -1,5 +1,5 @@
 // Move a full-width overlay. The page and tab labels keep their allocations.
-enum { EDGE_DWELL_MS = 300, EXIT_GRACE_MS = 420 };
+enum { EXIT_GRACE_MS = 420 };
 static guint hover_timer, drawer_tick;
 static double drawer_fraction, drawer_from;
 static gboolean drawer_open;
@@ -30,7 +30,8 @@ static gboolean drawer_frame(GtkWidget *widget, GdkFrameClock *clock,
   double duration = (drawer_open ? 3000. : 2450.) * speed *
                     MAX(.35, fabs(drawer_open - drawer_from));
   double t = CLAMP((now - drawer_start) / duration, 0., 1.);
-  double eased = t * t * (3. - 2. * t);
+  // Respond on the first moving frame and settle gently at either end.
+  double eased = 1. - (1. - t) * (1. - t) * (1. - t);
   drawer_position(drawer_from + (drawer_open - drawer_from) * eased);
   if (t < 1)
     return G_SOURCE_CONTINUE;
@@ -74,7 +75,7 @@ static gboolean crossing(GtkWidget *widget, GdkEventCrossing *e,
       move_drawer(TRUE, TRUE);
     else if (widget == edge)
       hover_timer =
-          g_timeout_add(EDGE_DWELL_MS, reveal_panel, GINT_TO_POINTER(1));
+          g_timeout_add(edge_dwell, reveal_panel, GINT_TO_POINTER(1));
   } else if (drawer_open) {
     hover_timer = g_timeout_add(EXIT_GRACE_MS, reveal_panel, NULL);
   }

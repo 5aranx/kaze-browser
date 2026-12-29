@@ -28,9 +28,11 @@ cc -I"$tmp" -Wall -Wextra -Wno-unused-parameter -c test_ui.c $(pkg-config --cfla
 sed '1d' browser.rt > "$tmp/browser.rs"
 rustc --edition=2024 "$tmp/browser.rs" -C link-arg="$tmp/test.o" -C link-args="$(pkg-config --libs-only-l gtk+-3.0 json-glib-1.0) -ldl" -o "$tmp/driver"
 cat > "$tmp/manifest.json" <<'JSON'
-{"manifest_version":3,"name":"Fixture","version":"1","content_scripts":[{"matches":["http://127.0.0.1/*"],"js":["script.js"]}]}
+{"manifest_version":3,"name":"__MSG_title__","default_locale":"en","version":"1","content_scripts":[{"matches":["http://127.0.0.1/*"],"js":["script.js"]}]}
 JSON
-echo 'document.documentElement.setAttribute("data-extension","injected")' > "$tmp/script.js"
+mkdir -p "$tmp/_locales/en"
+echo '{"title":{"message":"Fixture"},"test":{"message":"$word$","placeholders":{"word":{"content":"$1"}}}}' > "$tmp/_locales/en/messages.json"
+echo 'if(browser.runtime.getManifest().version==="1" && chrome.runtime.id==="fixture") document.documentElement.dataset.extension=chrome.i18n.getMessage("test",["injected"])' > "$tmp/script.js"
 python3 - <<'PY'
 import http.server,threading,os,subprocess,pathlib,base64
 class H(http.server.BaseHTTPRequestHandler):

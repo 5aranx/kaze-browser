@@ -41,6 +41,7 @@ static void open_url(const char *url) {
 #include "extensions.h"
 #include "library.h"
 #include "session.h"
+#include "recovery.h"
 #include "filters.h"
 #include "privacy.h"
 #include "sidebar.h"
@@ -234,6 +235,13 @@ static void apply_palette(void) {
         "#kaze-menu {background:@bg;border:1px solid @line;border-radius:24px;padding:8px;box-shadow:none;}"
         "#kaze-menu button {padding:8px 14px;border-radius:18px;}"
         "#kaze-menu button label {padding:0 4px;}"
+        "#kaze-settings #settings-title {font-size:19px;font-weight:600;margin-bottom:8px;}"
+        "#kaze-settings #settings-note {color:@muted;}"
+        "#kaze-settings stackswitcher button,#kaze-settings row {padding:10px 14px;}"
+        "#kaze-settings row:selected {color:@accent;background:@selected;}"
+        "#kaze-settings checkbutton {color:@fg;padding:5px 0;}"
+        "#kaze-settings button {padding:6px 14px;}"
+        "#kaze-settings button.suggested-action {background:@accent;color:@bg;}"
         "#kaze-tabs button.current {background:@selected;font-weight:600;box-shadow:0 2px 5px alpha(#141b36,0.12);}"
         "#kaze-tabs button.current .tile {color:@accent;}"
         "#kaze-split > separator {min-width:6px;background:@bg;box-shadow:none;}"
@@ -966,7 +974,7 @@ static void tool(GtkWidget *bar, const char *icon, const char *tip, GCallback cb
     gtk_container_add(GTK_CONTAINER(bar), b);
 }
 #include "home.h"
-static GtkWidget *split, *fold, *new_button;
+static GtkWidget *split, *fold, *new_button, *compact_new;
 static GtkWidget *rail, *edge, *panel;
 #include "preferences.h"
 #include "advanced.h"
@@ -986,7 +994,7 @@ static int slide_from,slide_to;
 static gint64 slide_start,slide_duration;
 static gboolean slide_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
     double t=CLAMP((gdk_frame_clock_get_frame_time(clock)-slide_start)/(double)slide_duration,0.,1.);
-    double ease=t*t*(3-2*t);
+    double ease=1.-(1.-t)*(1.-t)*(1.-t);
     int width=(int)(slide_from+(slide_to-slide_from)*ease+.5);
     if(width!=gtk_paned_get_position(GTK_PANED(split)))
         gtk_paned_set_position(GTK_PANED(split),width);
@@ -1017,6 +1025,7 @@ static void resize_tabs(GObject *obj, GParamSpec *spec, gpointer unused) {
         expanded_width = width;
     gboolean old=compact;
     compact = width < 140;
+    gtk_widget_set_visible(compact_new,compact);
     gtk_widget_set_visible(new_button,!compact);
     gtk_widget_set_visible(space_picker,!compact);
     double alpha=slide_tick ? CLAMP((width-140)/60.,0.,1.) : 1;
@@ -1026,9 +1035,7 @@ static void resize_tabs(GObject *obj, GParamSpec *spec, gpointer unused) {
     gtk_container_foreach(GTK_CONTAINER(rows), sync_title, NULL);
     if (old==compact) return;
     if (closed_folders) send_event(4);
-    gtk_button_set_image(GTK_BUTTON(fold), gtk_image_new_from_icon_name(
-        compact != right_rail ? "go-next-symbolic" : "go-previous-symbolic", GTK_ICON_SIZE_MENU));
-    gtk_widget_set_tooltip_text(fold, compact ? "Expand sidebar" : "Minimize sidebar");
+    fold_indicator();
 }
 static void toggle_hide(GtkButton *button, gpointer unused) {
     stop_slide();
@@ -1063,7 +1070,7 @@ static void toggle_hide(GtkButton *button, gpointer unused) {
     else gtk_style_context_remove_class(style,"floating");
     gtk_widget_set_visible(edge, hide);
     if(hide)gtk_widget_show(rail);
-    gtk_widget_set_visible(fold, !hide);
+    gtk_widget_set_visible(compact_new,!hide && compact);
 
     gtk_widget_set_visible(new_button,hide || !compact);
     if (closed_folders) send_event(4);
@@ -1202,11 +1209,14 @@ void ui_start(int priv) {
     // Leave graphics selection to GTK and WebKit. Forcing software rendering
     // here caused the WebKit content process to abort during video playback.
     select_mode(priv);
-    g_set_prgname("kaze");
+    g_autofree char *executable=g_file_read_link("/proc/self/exe",NULL);
+    g_set_prgname(executable && g_str_has_suffix(executable,"/kaze-browser") ? "kaze-browser" : "kaze");
     g_set_application_name("Kaze");
     gtk_init(NULL, NULL);
     install_icon();
     session_init();
+    if(g_key_file_has_key(session,"window","sidebarDwell",NULL))
+        edge_dwell=CLAMP(g_key_file_get_integer(session,"window","sidebarDwell",NULL),100,1000);
     website_opacity=g_key_file_has_key(session,"window","websiteOpacity",NULL)
         ? CLAMP(g_key_file_get_integer(session,"window","websiteOpacity",NULL),35,100)
         : chrome_opacity;
@@ -1325,6 +1335,11 @@ void ui_start(int priv) {
     g_signal_connect(fold, "clicked", G_CALLBACK(toggle_tabs), NULL);
     gtk_box_pack_end(GTK_BOX(head),fold,FALSE,FALSE,0);
     gtk_container_add(GTK_CONTAINER(rail),head);
+    compact_new=gtk_button_new_from_icon_name("list-add-symbolic",GTK_ICON_SIZE_MENU);
+    gtk_widget_set_tooltip_text(compact_new,"New tab (Ctrl+T)");
+    gtk_widget_set_halign(compact_new,GTK_ALIGN_CENTER);
+    g_signal_connect(compact_new,"clicked",G_CALLBACK(show_launcher),NULL);
+    gtk_container_add(GTK_CONTAINER(rail),compact_new);
     space_picker=gtk_combo_box_text_new();
     for(guint i=0;i<spaces->len;i++)gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(space_picker),spaces->pdata[i]);
     gtk_widget_set_margin_start(space_picker,6);
@@ -1391,6 +1406,7 @@ void ui_start(int priv) {
     position_rail();
     gtk_widget_show_all(window);
     apply_layout();
+    gtk_widget_set_visible(compact_new,compact);
     gtk_widget_set_visible(space_picker,!compact);
     gtk_widget_set_visible(new_button,!compact);
     gtk_widget_hide(launcher);
@@ -1514,14 +1530,14 @@ static void create_view(void) {
         if(!g_hash_table_size(contexts))load_engine();
         g_autofree char *scope=active_space?g_strdup_printf("SearchLite/containers/%d",active_space):g_strdup("SearchLite");
         if (private_mode)
-            context = wk.web_context_new_ephemeral();
+            context = lean_context(NULL);
         else {
             char *dir = g_build_filename(g_get_user_data_dir(), scope, NULL);
             char *cache = g_build_filename(g_get_user_cache_dir(), scope, NULL);
             g_mkdir_with_parents(dir,0700);
             WebKitWebsiteDataManager *manager = wk.website_data_manager_new(
                 "base-data-directory", dir, "base-cache-directory", cache, NULL);
-            context = wk.web_context_new_with_website_data_manager(manager);
+            context = lean_context(manager);
             g_object_unref(manager);
             g_free(dir);
             g_free(cache);
@@ -1552,6 +1568,7 @@ static void create_view(void) {
     views->pdata[current] = view;
     configure_web(view);
     watch_media(view);
+    watch_recovery(view);
     g_signal_connect(view, "load-changed", G_CALLBACK(loaded), NULL);
     g_signal_connect(view, "notify::title", G_CALLBACK(changed), NULL);
     g_signal_connect(view,"notify::favicon",G_CALLBACK(changed),NULL);
@@ -1737,6 +1754,7 @@ void ui_command(int action) {
         g_key_file_unref(session);
         session = g_key_file_new();
         g_key_file_set_integer(session,"window","websiteOpacity",website_opacity);
+        g_key_file_set_integer(session,"window","sidebarDwell",edge_dwell);
         recorded = 0;
         essentials=NULL;
         if (branches) g_hash_table_remove_all(branches);
