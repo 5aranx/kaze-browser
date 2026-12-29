@@ -91,6 +91,8 @@ Wind mode keeps page corners anchored while the toolbar moves. Rest the pointer 
 
 Press **Ctrl+K** and type a command name. **Ctrl+T** also finds existing tabs, bookmarks and history. **Ctrl+Shift+L** edits the current address in the floating launcher.
 
+Local search matches words in any order across titles and addresses. For example, typing `example fuji` finds a page titled Mount Fuji on example.org. The same matching works in History, Bookmarks, and the command palette.
+
 | Control | What it does |
 | --- | --- |
 | New workspace / Rename workspace | Type a name with an optional symbol or emoji. Swipe horizontally on the sidebar with a touchscreen to cycle spaces. |

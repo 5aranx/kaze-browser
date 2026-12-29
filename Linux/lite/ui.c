@@ -690,6 +690,7 @@ static void update_results(GtkEditable *field,gpointer unused) {
     typed = g_strdup(gtk_entry_get_text(GTK_ENTRY(field)));
     g_autofree char *term = g_utf8_casefold(typed,-1);
     g_strstrip(term);
+    g_auto(GStrv) terms=search_terms(term);
     gtk_entry_set_placeholder_text(GTK_ENTRY(field),commands ? "Search commands" :
         private_mode ? "Private tab — Search or enter an address" : "Search or enter an address");
     gtk_entry_set_icon_from_icon_name(GTK_ENTRY(field),GTK_ENTRY_ICON_PRIMARY,
@@ -700,7 +701,7 @@ static void update_results(GtkEditable *field,gpointer unused) {
         int shown=0;
         for (guint i=0;i<G_N_ELEMENTS(ids) && shown<6;i++) {
             g_autofree char *lower = g_utf8_casefold(names[i],-1);
-            if (strstr(lower,term)) {add_result("go-next-symbolic",names[i],"Command","",ids[i]);shown++;}
+            if (contains_terms(lower,terms)) {add_result("go-next-symbolic",names[i],"Command","",ids[i]);shown++;}
         }
     } else {
         int n=0;
@@ -716,12 +717,12 @@ static void update_results(GtkEditable *field,gpointer unused) {
             if(!name)continue;
             g_autofree char *text=g_strconcat(name," ",url?url:"",NULL);
             g_autofree char *lower=g_utf8_casefold(text,-1);
-            if(strstr(lower,term)){add_result("go-next-symbolic",name,"Switch to tab","",100+i);n++;}
+            if(contains_terms(lower,terms)){add_result("go-next-symbolic",name,"Switch to tab","",100+i);n++;}
         }
         GtkTreeModel *model = GTK_TREE_MODEL(library);
         GtkTreeIter it;
         for (gboolean ok=gtk_tree_model_get_iter_first(model,&it);ok && n<6;ok=gtk_tree_model_iter_next(model,&it)) {
-            if (!library_match(model,&it,term)) continue;
+            if (!library_match(model,&it,terms)) continue;
             g_autofree char *url=NULL,*title=NULL;
             gboolean book;
             gtk_tree_model_get(model,&it,LIB_URL,&url,LIB_TITLE,&title,LIB_BOOK,&book,-1);

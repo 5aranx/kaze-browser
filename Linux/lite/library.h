@@ -108,14 +108,30 @@ static void bookmark_toggle(void) {
         library_add(url, wk.web_view_get_title(view), TRUE, FALSE, 0);
     library_save();
 }
-static gboolean library_match(GtkTreeModel *m, GtkTreeIter *it, const char *key) {
+// Split once per query. The index already holds a case-folded title and URL.
+static char **search_terms(const char *query) {
+    g_autofree char *folded = g_utf8_casefold(query, -1);
+    g_strdelimit(folded, "\t\r\n", ' ');
+    return g_strsplit(folded, " ", -1);
+}
+static gboolean contains_terms(const char *text, char **terms) {
+    for (; *terms; ++terms)
+        if (**terms && !strstr(text, *terms)) return FALSE;
+    return TRUE;
+}
+static gboolean library_match(GtkTreeModel *m, GtkTreeIter *it, char **terms) {
     g_autofree char *text = NULL;
     gtk_tree_model_get(m, it, LIB_KEY, &text, -1);
-    return strstr(text, key) != NULL;
+    return contains_terms(text, terms);
 }
 static gboolean library_complete(GtkEntryCompletion *c, const char *key, GtkTreeIter *it,
                                  gpointer data) {
-    return library_match(gtk_entry_completion_get_model(c), it, key);
+    const char *previous = g_object_get_data(G_OBJECT(c), "query");
+    if (g_strcmp0(key, previous)) {
+        g_object_set_data_full(G_OBJECT(c), "query", g_strdup(key), g_free);
+        g_object_set_data_full(G_OBJECT(c), "terms", search_terms(key), (GDestroyNotify)g_strfreev);
+    }
+    return library_match(gtk_entry_completion_get_model(c), it, g_object_get_data(G_OBJECT(c), "terms"));
 }
 static void library_init(void) {
     library = gtk_list_store_new(5, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_BOOLEAN,
@@ -147,19 +163,19 @@ static void library_init(void) {
 }
 typedef struct {
     gboolean bookmarks;
-    char *key;
+    char **terms;
     GtkTreeModelFilter *filter;
 } LibraryQuery;
 static gboolean library_visible(GtkTreeModel *m, GtkTreeIter *it, gpointer data) {
     LibraryQuery *q = data;
     gboolean visible;
     gtk_tree_model_get(m, it, q->bookmarks ? LIB_BOOK : LIB_VISITED, &visible, -1);
-    return visible && library_match(m, it, q->key);
+    return visible && library_match(m, it, q->terms);
 }
 static void library_search(GtkEntry *search, gpointer data) {
     LibraryQuery *q = data;
-    g_free(q->key);
-    q->key = g_utf8_casefold(gtk_entry_get_text(search), -1);
+    g_strfreev(q->terms);
+    q->terms = search_terms(gtk_entry_get_text(search));
     gtk_tree_model_filter_refilter(q->filter);
 }
 static void library_activate(GtkTreeView *tree, GtkTreePath *path, GtkTreeViewColumn *col,
@@ -175,9 +191,10 @@ static void library_show(gboolean bookmarks) {
     GtkWidget *box = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
     gtk_container_set_border_width(GTK_CONTAINER(box), 10);
     GtkWidget *search = gtk_search_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(search), "Search titles and addresses in any order");
     gtk_box_pack_start(GTK_BOX(box), search, FALSE, FALSE, 4);
     g_autoptr(GtkTreeModel) model = gtk_tree_model_filter_new(GTK_TREE_MODEL(library), NULL);
-    LibraryQuery query = {bookmarks, g_strdup(""), GTK_TREE_MODEL_FILTER(model)};
+    LibraryQuery query = {bookmarks, search_terms(""), GTK_TREE_MODEL_FILTER(model)};
     gtk_tree_model_filter_set_visible_func(query.filter, library_visible, &query, NULL);
     g_signal_connect(search, "changed", G_CALLBACK(library_search), &query);
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL),
@@ -214,7 +231,7 @@ static void library_show(gboolean bookmarks) {
             break;
         }
     }
-    g_free(query.key);
+    g_strfreev(query.terms);
     if (url)
         open_url(url);
 }

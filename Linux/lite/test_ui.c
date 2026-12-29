@@ -207,6 +207,20 @@ static gboolean drive(gpointer unused) {
         show_settings();
         bookmark_toggle();
         g_assert(library_marked());
+        {
+            const char *url="https://example.org/kaze-search-test";
+            library_add(url,"Mount Fuji",TRUE,FALSE,0);
+            GtkTreeIter row;
+            g_assert(library_find(url,&row));
+            g_auto(GStrv) words=search_terms(" EXAMPLE  fuJi  mount ");
+            g_auto(GStrv) missing=search_terms("fuji kyoto");
+            g_auto(GStrv) empty=search_terms("");
+            g_assert(library_match(GTK_TREE_MODEL(library),&row,words));
+            g_assert(!library_match(GTK_TREE_MODEL(library),&row,missing));
+            g_assert(library_match(GTK_TREE_MODEL(library),&row,empty));
+            gtk_list_store_remove(library,&row);
+            g_print("Multi-word library search OK\n");
+        }
         g_timeout_add(100, close_dialog, NULL);
         library_show(TRUE);
         g_timeout_add(100, close_dialog, NULL);
