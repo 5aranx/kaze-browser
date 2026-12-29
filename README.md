@@ -6,7 +6,7 @@ Kaze is a lightweight Linux browser built with GTK 3 and WebKitGTK. Choose Dusk 
 
 ![Kaze’s Mount Fuji home page with auto-hide enabled](preview.png)
 
-## Kaze 1.1.0 for Linux
+## Kaze 1.2.0 for Linux
 
 Press **Ctrl+,** to tune the sidebar delay and memory settings. Kaze can retry eligible pages once after a renderer crash. Background pages wait until you select them.
 
@@ -53,11 +53,11 @@ Use the [setup script](packaging/arch/setup-repo.sh) to initialize just the Kaze
 
 #### Standalone Arch package
 
-Download the [x86_64 pacman package](https://github.com/5aranx/kaze-browser/releases/download/v1.1.0/kaze-browser-bin-1.1.0-1-x86_64.pkg.tar.zst) and its [SHA-256 checksum](https://github.com/5aranx/kaze-browser/releases/download/v1.1.0/kaze-browser-bin-1.1.0-1-x86_64.pkg.tar.zst.sha256) into the same directory. Then run
+Download the [x86_64 pacman package](https://github.com/5aranx/kaze-browser/releases/download/v1.2.0/kaze-browser-bin-1.2.0-1-x86_64.pkg.tar.zst) and its [SHA-256 checksum](https://github.com/5aranx/kaze-browser/releases/download/v1.2.0/kaze-browser-bin-1.2.0-1-x86_64.pkg.tar.zst.sha256) into the same directory. Then run
 
 ```sh
-sha256sum -c kaze-browser-bin-1.1.0-1-x86_64.pkg.tar.zst.sha256 &&
-sudo pacman -U ./kaze-browser-bin-1.1.0-1-x86_64.pkg.tar.zst
+sha256sum -c kaze-browser-bin-1.2.0-1-x86_64.pkg.tar.zst.sha256 &&
+sudo pacman -U ./kaze-browser-bin-1.2.0-1-x86_64.pkg.tar.zst
 ```
 
 Launch with `kaze-browser`. This standalone package is distributed through GitHub. Install new package files with `pacman -U` to upgrade. Choose either this package or the per-user installer to avoid duplicate launchers. [Arch build files](packaging/arch)
@@ -84,7 +84,7 @@ The installer adds a desktop launcher for your account. You can also run `./kaze
 | Memory | Use Customize Kaze to adjust automatic sleeping under memory pressure. |
 | Ad filtering | Leave Block ads and trackers enabled. Reload after changing exceptions. |
 
-In two headless Weston runs on x86_64 Linux, Kaze 1.1.0 used **23.7–23.9 MiB** at the private home page and **195.4–207.8 MiB** with one local page loaded and four deferred tabs. These are process-tree PSS measurements from `python3 bench.py`. Active sites, video, GPU settings and shared libraries affect the result.
+In two headless Weston runs with fresh profiles, Kaze 1.2.0 used **30.0–30.1 MiB** at Home and **262.4–263.3 MiB** with one local page and four deferred tabs. These measurements were similar to 1.1.0 under the same conditions. [See the paired benchmarks and five-tab results](releases/v1.2.0.md).
 
 ## 0.8.0 · Native workspace preview
 
