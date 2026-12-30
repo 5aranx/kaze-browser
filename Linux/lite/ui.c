@@ -86,9 +86,11 @@ static void loaded(WebKitWebView *w, WebKitLoadEvent stage, gpointer unused) {
             schedule_trim();
         }
     }
-    if (w == view) {
+    // URI/title notifications handle intermediate metadata. Rebuilding the
+    // sidebar here also rewrites the session, so do that only at completion.
+    if (w == view && (stage == WEBKIT_LOAD_COMMITTED || stage == WEBKIT_LOAD_FINISHED)) {
         refresh_star();
-        send_event(4);
+        if (stage == WEBKIT_LOAD_FINISHED) send_event(4);
     }
 }
 static gboolean prevent_quit(GtkWidget *w, GdkEvent *e, gpointer data) {
@@ -485,8 +487,13 @@ static void changed(WebKitWebView *w, GParamSpec *p, gpointer data) {
     if (w != view)
         return;
     const char *uri = wk.web_view_get_uri(w);
-    if (uri && !gtk_widget_has_focus(entry))
+    if (uri && !gtk_widget_has_focus(entry) && strcmp(gtk_entry_get_text(GTK_ENTRY(entry)),uri))
         gtk_entry_set_text(GTK_ENTRY(entry), uri);
+    if (p && strcmp(p->name,"favicon")) {
+        g_autofree char *url=tab_value(current,"url"), *title=tab_value(current,"title");
+        const char *new_title=wk.web_view_get_title(w);
+        if (!g_strcmp0(uri,url) && !g_strcmp0(new_title ? new_title : "",title)) return;
+    }
     send_event(4);
 }
 static gboolean peek_link(gpointer data);
@@ -1649,7 +1656,8 @@ void ui_show(int index, const unsigned char *url, size_t len, int reset) {
             if (!view)
                 create_view();
             gtk_widget_grab_focus(GTK_WIDGET(view));
-            if (preparing && shield)
+            // During refresh the previous compiled filter remains active.
+            if (preparing && shield && !filter)
                 g_object_set_data_full(G_OBJECT(view), "pending", g_strdup(s), g_free);
             else {
                 g_object_set_data(G_OBJECT(view), "pending", NULL);

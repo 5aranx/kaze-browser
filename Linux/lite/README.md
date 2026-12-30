@@ -4,6 +4,12 @@
 
 Run `./kaze` or `./kaze --private https://example.org` on x86-64 Linux. Kaze uses the system GTK 3, JSON-GLib and WebKitGTK 4.1 (2.40 or newer). The runtime packages on Arch Linux are `gtk3`, `json-glib` and `webkit2gtk-4.1`. Other distributions may require a local build for glibc compatibility. The executable uses no Python interpreter. Keep your system WebKitGTK updated.
 
+## Version 1.3.2
+
+YouTube filtering now batches checks for nested feed cards and avoids scanning the same JSON twice for ad markers. Kaze also skips redundant sidebar and session updates while the page loads. A filter refresh keeps using the previous compiled list until the new list is ready. Playback settings, quality selection, and live-tab limits are unchanged.
+
+Run `node test-youtube.cjs` to check player and feed filtering offline. The browser does not need Node.js at runtime.
+
 ## Version 1.3.0
 
 **Find a page** with **Ctrl+T**. Type words from a tab title and an address in either order. History and Bookmarks also support this search. Press Enter to open the selected result or the first match. Empty searches with no matches disable Open and Remove.

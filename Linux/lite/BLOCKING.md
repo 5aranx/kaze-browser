@@ -2,6 +2,10 @@
 
 ## YouTube
 
+Kaze checks new metadata once per batch of page changes. It skips duplicate scans of nested cards and uses one check for ad markers in JSON. When a list refresh is in progress, new pages use the current compiled filter until the replacement is ready. The first page still waits for the initial filter.
+
+Run `node test-youtube.cjs` for the offline player, feed, badge, Fetch and XHR fixtures. Run `./test.sh` for the WebKit integration suite. Live playback without a visible ad cannot establish whether YouTube offered one.
+
 The player filter runs at document start on supported YouTube hosts. It removes known ad fields from initial player data, nested and serialized player responses, subsequent Fetch and XMLHttpRequest responses, and Shorts responses. It follows only recognized player fields to a limited depth. Kaze removes known sponsored entries from feed and search data, including continued results. WebKit hides cards with ad markers or an English Sponsored or Ad badge in the metadata. Matching skips video titles. Other languages and new layouts can still show ads. The filter does not click buttons or change playback speed, position or volume. Ads encoded into video streams or delivered through unknown formats can still appear. Reload the tab after changing the blocking setting or a host exception.
 
 ## uBlock Origin filter data

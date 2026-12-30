@@ -6,14 +6,16 @@
     // Feed ads are separate from player ads. Visit only known feed containers,
     // never video descriptions, comments, tracking data or media URLs.
     const feedAd = /"(?:adSlotRenderer|inFeedAdLayoutRenderer|promotedSparklesWebRenderer|displayAdRenderer|promotedVideoRenderer|adSlotViewModel)"\s*:/;
-    const containers = ['contents', 'items', 'results', 'tabs', 'tabRenderer', 'content',
+    // One negative scan for the common case of ad-free JSON.
+    const adMarker = new RegExp(hasAds.source + '|' + feedAd.source);
+    const containers = new Set(['contents', 'items', 'results', 'tabs', 'tabRenderer', 'content',
         'twoColumnBrowseResultsRenderer', 'singleColumnBrowseResultsRenderer',
         'twoColumnSearchResultsRenderer', 'primaryContents', 'sectionListRenderer',
         'itemSectionRenderer', 'richGridRenderer', 'richSectionRenderer', 'richShelfRenderer',
         'twoColumnWatchNextResults', 'secondaryResults', 'onResponseReceivedActions',
         'onResponseReceivedEndpoints', 'onResponseReceivedCommands', 'continuationItems',
         'appendContinuationItemsAction', 'reloadContinuationItemsCommand', 'continuationContents',
-        'richGridContinuation', 'sectionListContinuation', 'itemSectionContinuation'];
+        'richGridContinuation', 'sectionListContinuation', 'itemSectionContinuation']);
     function promoted(row) {
         const card = row?.richItemRenderer?.content ?? row;
         return !!(card?.adSlotRenderer || card?.inFeedAdLayoutRenderer ||
@@ -29,27 +31,40 @@
             }
         } else {
             for (const key of Object.keys(node))
-                if (containers.includes(key)) feed(node[key], depth + 1);
+                if (containers.has(key)) feed(node[key], depth + 1);
         }
         return node;
     }
     // Some clients render a sponsored lockup without an ad-slot wrapper.
     // Observe only new metadata, never match the title of an ordinary video.
     const badge = '.yt-content-metadata-view-model__metadata-text, .yt-badge-shape__text, ytd-badge-supported-renderer, .badge-style-type-ad';
-    function mark(label) {
-        label.toggleAttribute('data-kaze-sponsored', /^(?:Sponsored|Ad)$/i.test(label.textContent.trim()));
-    }
     new MutationObserver(changes => {
+        // A single insertion can generate hundreds of nested change records.
+        // Scan each new subtree once, in this microtask, before the next paint.
+        const roots = new Set(), parents = new Set(), labels = new Set();
         for (const change of changes) {
             const parent = change.target.nodeType === 1 ? change.target : change.target.parentElement;
-            const label = parent?.closest(badge);
-            if (label) mark(label);
+            if (parent?.isConnected) parents.add(parent);
             for (const node of change.addedNodes) {
-                if (node.nodeType !== 1) continue;
-                if (node.matches(badge)) mark(node);
-                for (const item of node.querySelectorAll(badge)) mark(item);
+                if (node.nodeType === 1 && node.isConnected) roots.add(node);
             }
         }
+        for (const parent of parents) {
+            if (roots.has(parent)) continue;
+            const label = parent.closest(badge);
+            if (label) labels.add(label);
+        }
+        outer: for (const root of roots) {
+            if (roots.size > 1) {
+                for (let p = root.parentElement; p; p = p.parentElement)
+                    if (roots.has(p)) continue outer;
+            }
+            if (root.matches(badge)) labels.add(root);
+            if (root.childElementCount)
+                for (const item of root.querySelectorAll(badge)) labels.add(item);
+        }
+        for (const label of labels)
+            label.toggleAttribute('data-kaze-sponsored', /^(?:Sponsored|Ad)$/i.test(label.textContent.trim()));
     }).observe(document, {subtree: true, childList: true, characterData: true});
     function clean(value, depth = 0) {
         if (!value || typeof value !== 'object') return value;
@@ -66,7 +81,7 @@
                     if (!Object.hasOwn(owner, key)) continue;
                     const player = owner[key];
                     if (typeof player === 'string') {
-                        if (hasAds.test(player)) Reflect.set(owner, key, text(player, depth + 1));
+                        if (hasAds.test(player)) Reflect.set(owner, key, rewrite(player, depth + 1));
                     } else clean(player, depth + 1);
                 }
             }
@@ -85,15 +100,19 @@
     }
     JSON.parse = function(...args) {
         const value = Reflect.apply(parse, this, args);
-        if (typeof args[0] !== 'string') return value;
-        if (feedAd.test(args[0])) feed(value);
-        return hasAds.test(args[0]) ? clean(value) : value;
+        if (typeof args[0] !== 'string' || !adMarker.test(args[0])) return value;
+        return filterResponse(value);
     };
     // Subsequent videos can arrive through Fetch or XMLHttpRequest, without
     // navigation. Leave binary responses, streams and unrelated endpoints alone.
     const endpoint = /^https?:\/\/(?:(?:[\w-]+\.)*youtube(?:-nocookie)?\.com|youtubei\.googleapis\.com)\/(?:youtubei\/v1\/)?(?:browse|search|player|playlist|get_watch|watch|next|reel\/reel_item_watch)\/?(?:[?#]|$)/;
-    function text(value, depth = 0) {
-        if (typeof value !== 'string' || (!hasAds.test(value) && !feedAd.test(value))) return value;
+    function filterResponse(value) {
+        return feed(clean(value));
+    }
+    function text(value) {
+        return typeof value === 'string' && adMarker.test(value) ? rewrite(value, 0) : value;
+    }
+    function rewrite(value, depth) {
         const prefix = value.startsWith(")]}'") ? value.slice(0, value.indexOf('\n') + 1) : '';
         try { return prefix + JSON.stringify(feed(clean(parse(value.slice(prefix.length)), depth))); }
         catch { return value; }
@@ -102,7 +121,7 @@
         const original = Response.prototype[method];
         Response.prototype[method] = function(...args) {
             const result = Reflect.apply(original, this, args);
-            return endpoint.test(this.url) ? result.then(method === 'json' ? data => feed(clean(data)) : text) : result;
+            return endpoint.test(this.url) ? result.then(method === 'json' ? filterResponse : text) : result;
         };
     }
     for (const key of ['response', 'responseText']) {
@@ -112,7 +131,7 @@
         Object.defineProperty(proto, key, {...desc, get() {
             const value = desc.get.call(this);
             if (this.readyState !== 4 || !endpoint.test(this.responseURL)) return value;
-            return this.responseType === 'json' ? feed(clean(value)) : text(value);
+            return this.responseType === 'json' ? filterResponse(value) : text(value);
         }});
     }
 })();
