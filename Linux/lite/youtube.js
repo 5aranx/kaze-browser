@@ -41,14 +41,23 @@
     new MutationObserver(changes => {
         // A single insertion can generate hundreds of nested change records.
         // Scan each new subtree once, in this microtask, before the next paint.
-        const roots = new Set(), parents = new Set(), labels = new Set();
+        let roots, parents, labels;
         for (const change of changes) {
             const parent = change.target.nodeType === 1 ? change.target : change.target.parentElement;
+            // Timecodes and captions change throughout playback. They never
+            // contain feed cards. Keep processing other records in this batch.
+            if (parent?.closest?.('.ytp-time-display, .ytp-caption-window-container, .ytp-progress-bar')) continue;
+            if (!roots) {
+                roots = new Set();
+                parents = new Set();
+                labels = new Set();
+            }
             if (parent?.isConnected) parents.add(parent);
             for (const node of change.addedNodes) {
                 if (node.nodeType === 1 && node.isConnected) roots.add(node);
             }
         }
+        if (!roots) return;
         for (const parent of parents) {
             if (roots.has(parent)) continue;
             const label = parent.closest(badge);

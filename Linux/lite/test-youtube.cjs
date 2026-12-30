@@ -64,9 +64,13 @@ async function check() {
         querySelectorAll: () => { scans++; return [label]; }};
     const branch = {...root, parentElement: root};
     const label = {...root, parentElement: branch, childElementCount: 0,
-        textContent: 'Sponsored', closest: () => label, matches: () => true,
+        textContent: 'Sponsored', closest: selector => selector.includes("badge") ? label : null, matches: () => true,
         toggleAttribute: (name, on) => marks.push([name, on])};
-    mutations([{target: page.document, addedNodes: [root]},
+    const clock = {...root, closest: selector => selector.includes(".ytp-time-display") ? clock : null};
+    mutations([{target: clock, addedNodes: [branch]}]);
+    assert.equal(scans, 0);
+    mutations([{target: clock, addedNodes: [{...root}]},
+               {target: page.document, addedNodes: [root]},
                {target: root, addedNodes: [branch]},
                {target: branch, addedNodes: [label]}]);
     assert.equal(scans, 1);

@@ -4,6 +4,10 @@
 
 Run `./kaze` or `./kaze --private https://example.org` on x86-64 Linux. Kaze uses the system GTK 3, JSON-GLib and WebKitGTK 4.1 (2.40 or newer). The runtime packages on Arch Linux are `gtk3`, `json-glib` and `webkit2gtk-4.1`. Other distributions may require a local build for glibc compatibility. The executable uses no Python interpreter. Keep your system WebKitGTK updated.
 
+## Version 1.3.4
+
+Kaze prefers the optional GStreamer libav VP9 decoder over libvpx for software playback. Primary-ranked hardware decoders still take priority. Kaze keeps existing `GST_PLUGIN_FEATURE_RANK` overrides. To compare with the system defaults, run `GST_PLUGIN_FEATURE_RANK='' ./kaze`. This does not cap resolution or frame rate. YouTube feed filtering skips timecode, progress bar and caption updates while still checking new cards.
+
 ## Version 1.3.2
 
 YouTube filtering now batches checks for nested feed cards and avoids scanning the same JSON twice for ad markers. Kaze also skips redundant sidebar and session updates while the page loads. A filter refresh keeps using the previous compiled list until the new list is ready. Playback settings, quality selection, and live-tab limits are unchanged.

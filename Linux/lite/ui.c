@@ -1223,6 +1223,9 @@ static void install_icon(void) {
 void ui_start(int priv) {
     // Leave graphics selection to GTK and WebKit. Forcing software rendering
     // here caused the WebKit content process to abort during video playback.
+    // Prefer libav for software VP9 playback. Keep primary-ranked hardware
+    // decoders ahead of both, retain libvpx as fallback and respect overrides.
+    g_setenv("GST_PLUGIN_FEATURE_RANK", "avdec_vp9:255,vp9dec:254", FALSE);
     select_mode(priv);
     g_autofree char *executable=g_file_read_link("/proc/self/exe",NULL);
     g_set_prgname(executable && g_str_has_suffix(executable,"/kaze-browser") ? "kaze-browser" : "kaze");
