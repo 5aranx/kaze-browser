@@ -4,6 +4,14 @@
 
 Run `./kaze` or `./kaze --private https://example.org` on x86-64 Linux. Kaze uses the system GTK 3, JSON-GLib and WebKitGTK 4.1 (2.40 or newer). The runtime packages on Arch Linux are `gtk3`, `json-glib` and `webkit2gtk-4.1`. Other distributions may require a local build for glibc compatibility. The executable uses no Python interpreter. Keep your system WebKitGTK updated.
 
+## Version 1.3.0
+
+**Find a page** with **Ctrl+T**. Type words from a tab title and an address in either order. History and Bookmarks also support this search. Press Enter to open the selected result or the first match. Empty searches with no matches disable Open and Remove.
+
+**Reduce background memory** in **Ctrl+, → Memory**. Fresh profiles and private windows target two live pages. Existing profiles keep their saved limit, including zero for unlimited. Set the limit to two to use the new default. Lowering it can put eligible tabs to sleep immediately.
+
+Automatic sleeping skips pinned pages, split panes, loading pages, active media, detected drafts and pages without a confirmed HTTP(S) GET. This can leave more pages awake than the target. Waking a tab reloads its URL. Save your work because Kaze cannot detect all page state.
+
 ## Version 1.2.0
 
 Kaze batches memory cleanup after tab closures and avoids scheduling sleep checks when there are no background pages. Under memory pressure, recently used tabs get a minute of protection once the configured live-tab limit has been met. Explicit Memory Saver and Feather controls still take precedence. The floating sidebar skips redundant layout passes during animation.
@@ -193,4 +201,4 @@ The tab and navigation logic in browser.rt targets [Rattle's Rust dialect](https
 * Run `./test.sh` on a graphical display with the same build dependencies and Python 3 for the local HTTP fixture. It uses temporary profiles and disables GStreamer plug-in discovery for this non-media test.
 * The experimental `RATTLE_ROOT=/path/to/rattle/rattle ./build-rattle.sh` stages a Bazel package inside a [bootstrapped Rattle checkout](https://github.com/anthropics/rattle/tree/main/rattle). This untested target requests an unproved build and may need dialect or linker adjustments. It follows upstream revision 3237c1496bb7566637d2bacf51c67d8c984d4e56.
 * Run `python3 bench.py --runs 3` on Linux with a graphical display to measure summed process-tree PSS for the idle private home page and one local page with four deferred URLs. The benchmark reports MiB after eight and four seconds respectively. Use `--baseline /usr/bin/kaze-browser --runs 2` to compare a previous build in alternating order with fresh profiles. Use `--compare` in the full checkout to include the Python prototype.
-* Run `python3 bench.py --live` to compare five visited local pages with no tab limit, a limit of two and a limit of one. It compiles a temporary GTK helper to send Ctrl+Tab to the executable in isolated profiles and samples PSS five seconds after the fifth page loads. This requires a C compiler, pkg-config and GTK 3 headers.
+* Run `python3 bench.py --live` to compare five visited local pages with the default profile, no limit, a limit of two and a limit of one. Add `--defaults-only --baseline /usr/bin/kaze-browser --runs 2` to compare fresh profiles against an installed version. It compiles a temporary GTK helper to send Ctrl+Tab to the executable in isolated profiles and samples PSS five seconds after the fifth page loads. This requires a C compiler, pkg-config and GTK 3 headers.

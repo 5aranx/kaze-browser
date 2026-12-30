@@ -37,7 +37,7 @@
 <div class="showcase">
 <div class="choices">
 <details open name="feature"><summary>Vertical tabs</summary><p>Drag to resize the sidebar or press Ctrl + S to collapse it. Ctrl + Alt + S hides both bars until you hover at the left or top edge. Set the sidebar delay in Settings (Ctrl + comma).</p></details>
-<details name="feature"><summary>Memory saver</summary><p>Kaze can put idle tabs to sleep when memory runs low. It protects detected edits and playing media. Once your live-tab limit is met, memory pressure alone leaves recently used tabs awake for a minute. Unloaded tabs reopen from their URLs. Kaze can retry eligible pages after a renderer crash.</p></details>
+<details name="feature"><summary>Memory saver</summary><p>Fresh profiles keep up to two eligible pages live. Change the limit in Settings under Memory. Existing profiles keep their saved limit. It protects detected edits and playing media. Once your live-tab limit is met, memory pressure alone leaves recently used tabs awake for a minute. Unloaded tabs reopen from their URLs. Kaze can retry eligible pages after a renderer crash.</p></details>
 <details name="feature"><summary>Ad blocking</summary><p>Kaze uses selected rules from EasyList and uBlock Origin’s uAssets to block requests and hide ads. Updated EasyList domains load automatically. Kaze also filters YouTube player data before playback. <a href="https://github.com/5aranx/kaze-browser/blob/main/Linux/lite/BLOCKING.md">How filtering works</a></p></details>
 <details name="feature"><summary>Private windows</summary><p>Start a separate session with Ctrl + Shift + N. Its history, cookies and tabs disappear when you close the window. Downloads stay on disk.</p></details>
 </div>
@@ -66,7 +66,7 @@ cd Kaze
 <section id="faq">
 <div class="sectionhead"><span>FAQ <i lang="ja">よくある質問</i></span><h2>Good to know.</h2></div>
 <div class="questions">
-<details><summary>How do I open a new tab?</summary><p>Press Ctrl + T or click + to open the launcher. Type a URL or search, use ↑ and ↓ to select a result, then press Enter. Press Tab for commands, including New blank tab for the Fuji home page.</p></details>
+<details><summary>How do I open a new tab?</summary><p>Press Ctrl + T or click + to open the launcher. Type a URL or combine words from the page title and address in any order. Use ↑ and ↓ to select a result, then press Enter. Press Tab for commands, including New blank tab for the Fuji home page.</p></details>
 <details><summary>How do I change the theme?</summary><p>Open the top-right menu to switch between Dusk and Mist. Both keep the original Mount Fuji wallpaper.</p></details>
 <details><summary>How is the download so small?</summary><p>Kaze uses the WebKitGTK engine installed on your system. The archive includes the browser executable, source and a sample extension. Shared system libraries are separate.</p></details>
 <details><summary>Will it work on my distribution?</summary><p>Kaze targets Arch Linux on x86_64. If your distribution uses an older glibc, you may need a local build. The <a href="https://github.com/5aranx/kaze-browser/releases/latest/download/Kaze-source.tar.gz">source archive</a> includes a README and build script.</p></details>

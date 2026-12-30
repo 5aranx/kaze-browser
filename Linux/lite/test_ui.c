@@ -6,6 +6,26 @@
 
 static int stage;
 static WebKitWebView *first;
+static gboolean search_dialog(gpointer unused) {
+    GList *windows = gtk_window_list_toplevels();
+    gboolean tested = FALSE;
+    for (GList *n = windows; n; n = n->next) {
+        if (!GTK_IS_DIALOG(n->data) || !gtk_widget_get_visible(n->data)) continue;
+        GtkWidget *field = gtk_window_get_focus(GTK_WINDOW(n->data));
+        g_assert(GTK_IS_SEARCH_ENTRY(field));
+        GtkWidget *open = gtk_dialog_get_widget_for_response(n->data, GTK_RESPONSE_ACCEPT);
+        gtk_entry_set_text(GTK_ENTRY(field), "missing-kaze-record");
+        g_assert(!gtk_widget_get_sensitive(open));
+        gtk_entry_set_text(GTK_ENTRY(field), "example fuji");
+        g_assert(gtk_widget_get_sensitive(open));
+        g_signal_emit_by_name(field, "activate");
+        tested = TRUE;
+        break;
+    }
+    g_list_free(windows);
+    g_assert(tested);
+    return G_SOURCE_REMOVE;
+}
 static gboolean close_dialog(gpointer unused) {
     GList *windows = gtk_window_list_toplevels();
     for (GList *n = windows; n; n = n->next)
@@ -58,6 +78,9 @@ static gboolean drive(gpointer unused) {
             g_print("Floating player window and return OK\n");
             stage=0;
             original=context;
+            g_assert_cmpuint(live_limit,==,2);
+            // Draft protection must already apply when the third live page opens.
+            g_object_set_data(G_OBJECT(view),"draft",GINT_TO_POINTER(1));
             g_ptr_array_add(spaces,g_strdup("◇ Research"));
             gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(space_picker),"◇ Research");
             wanted_space=3;
@@ -81,7 +104,6 @@ static gboolean drive(gpointer unused) {
             if(g_strcmp0(title,"same"))return TRUE;
             g_assert(recorded==4);
             g_assert(views->pdata[0] && views->pdata[0]!=view);
-            g_object_set_data(G_OBJECT(views->pdata[0]),"draft",GINT_TO_POINTER(1));
             feather=TRUE;sleep_idle(NULL);
             g_assert(views->pdata[0]);
             g_object_set_data(G_OBJECT(views->pdata[0]),"draft",NULL);
@@ -90,7 +112,13 @@ static gboolean drive(gpointer unused) {
             g_assert(views->pdata[0]);
             g_object_set_data(G_OBJECT(views->pdata[0]),"media",NULL);
             g_print("Background draft and media protection OK\n");
+            Recovery *state=g_object_get_data(G_OBJECT(views->pdata[0]),"recovery");
+            g_assert(state && state->committed_get);
+            state->committed_get=FALSE;
             feather=TRUE;sleep_idle(NULL);
+            g_assert(views->pdata[0]);
+            state->committed_get=TRUE;
+            sleep_idle(NULL);
             g_assert(!views->pdata[0]);
             send_event(30);break;
         case 5:
@@ -218,6 +246,9 @@ static gboolean drive(gpointer unused) {
             g_assert(library_match(GTK_TREE_MODEL(library),&row,words));
             g_assert(!library_match(GTK_TREE_MODEL(library),&row,missing));
             g_assert(library_match(GTK_TREE_MODEL(library),&row,empty));
+            g_timeout_add(100, search_dialog, NULL);
+            g_autofree char *chosen = library_choose(TRUE);
+            g_assert_cmpstr(chosen, ==, url);
             gtk_list_store_remove(library,&row);
             g_print("Multi-word library search OK\n");
         }

@@ -19,7 +19,10 @@ static int chrome_opacity=72;
 static gboolean rgba_available;
 static int expanded_width = 224;
 static int sleep_minutes;
-static guint live_limit, sleep_timer;
+// Keep the current page and one recent page on fresh profiles. An explicit
+// zero in an existing profile still means unlimited.
+enum { DEFAULT_LIVE_LIMIT = 2 };
+static guint live_limit = DEFAULT_LIVE_LIMIT, sleep_timer;
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
@@ -93,7 +96,8 @@ static void session_init(void) {
     }
     saver = g_key_file_get_boolean(session, "window", "saver", NULL);
     sleep_minutes=CLAMP(g_key_file_get_integer(session,"window","sleep",NULL),0,1440);
-    live_limit=CLAMP(g_key_file_get_integer(session,"window","liveLimit",NULL),0,100);
+    if(g_key_file_has_key(session,"window","liveLimit",NULL))
+        live_limit=CLAMP(g_key_file_get_integer(session,"window","liveLimit",NULL),0,100);
     right_rail=g_key_file_get_boolean(session,"window","rightRail",NULL);
     reduce_motion=g_key_file_get_boolean(session,"window","reduceMotion",NULL);
     g_auto(GStrv) hosts=g_key_file_get_string_list(session,"window","exceptions",NULL,NULL);
@@ -201,6 +205,7 @@ void ui_drop(int index) {
         g_ptr_array_remove_index(views, index);
     }
 }
+static gboolean reloadable_page(WebKitWebView *w);
 static gboolean protected_tab(WebKitWebView *w) {
     return !w || w==view || w==companion || g_object_get_data(G_OBJECT(w),"draft") ||
         g_object_get_data(G_OBJECT(w),"floating") ||
@@ -239,7 +244,7 @@ static gboolean sleep_idle(gpointer unused) {
     g_autoptr(GArray) candidates=g_array_new(FALSE,FALSE,sizeof(IdleTab));
     for(guint i=0;i<views->len;i++) {
         WebKitWebView *w=views->pdata[i];
-        if(protected_tab(w) || ui_restore(i)) continue;
+        if(protected_tab(w) || ui_restore(i) || !reloadable_page(w)) continue;
         gint64 since=GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(w),"idle"));
         if(!since) continue;
         if((feather && ui_restore(-3-i)!=active_space) || (sleep_minutes && now-since>=60LL*G_USEC_PER_SEC*sleep_minutes)) {

@@ -165,7 +165,16 @@ typedef struct {
     gboolean bookmarks;
     char **terms;
     GtkTreeModelFilter *filter;
+    GtkStack *stack;
+    GtkDialog *dialog;
 } LibraryQuery;
+static void library_refresh(LibraryQuery *q) {
+    GtkTreeIter row;
+    gboolean any = gtk_tree_model_get_iter_first(GTK_TREE_MODEL(q->filter), &row);
+    gtk_stack_set_visible_child_name(q->stack, any ? "list" : "empty");
+    gtk_dialog_set_response_sensitive(q->dialog, GTK_RESPONSE_ACCEPT, any);
+    gtk_dialog_set_response_sensitive(q->dialog, 1, any);
+}
 static gboolean library_visible(GtkTreeModel *m, GtkTreeIter *it, gpointer data) {
     LibraryQuery *q = data;
     gboolean visible;
@@ -182,7 +191,7 @@ static void library_activate(GtkTreeView *tree, GtkTreePath *path, GtkTreeViewCo
                              gpointer dialog) {
     gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
 }
-static void library_show(gboolean bookmarks) {
+static char *library_choose(gboolean bookmarks) {
     GtkWidget *dialog =
         gtk_dialog_new_with_buttons(bookmarks ? "Bookmarks" : "History", GTK_WINDOW(window),
                                     GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, "Remove", 1,
@@ -191,15 +200,22 @@ static void library_show(gboolean bookmarks) {
     GtkWidget *box = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
     gtk_container_set_border_width(GTK_CONTAINER(box), 10);
     GtkWidget *search = gtk_search_entry_new();
+    gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
+    gtk_entry_set_activates_default(GTK_ENTRY(search), TRUE);
     gtk_entry_set_placeholder_text(GTK_ENTRY(search), "Search titles and addresses in any order");
     gtk_box_pack_start(GTK_BOX(box), search, FALSE, FALSE, 4);
     g_autoptr(GtkTreeModel) model = gtk_tree_model_filter_new(GTK_TREE_MODEL(library), NULL);
-    LibraryQuery query = {bookmarks, search_terms(""), GTK_TREE_MODEL_FILTER(model)};
+    GtkWidget *stack = gtk_stack_new();
+    LibraryQuery query = {bookmarks, search_terms(""), GTK_TREE_MODEL_FILTER(model),
+                          GTK_STACK(stack), GTK_DIALOG(dialog)};
     gtk_tree_model_filter_set_visible_func(query.filter, library_visible, &query, NULL);
     g_signal_connect(search, "changed", G_CALLBACK(library_search), &query);
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL),
               *tree = gtk_tree_view_new_with_model(model);
-    gtk_box_pack_start(GTK_BOX(box), scroll, TRUE, TRUE, 4);
+    gtk_box_pack_start(GTK_BOX(box), stack, TRUE, TRUE, 4);
+    gtk_stack_add_named(query.stack, scroll, "list");
+    GtkWidget *empty = gtk_label_new(bookmarks ? "No matching bookmarks" : "No matching history");
+    gtk_stack_add_named(query.stack, empty, "empty");
     gtk_container_add(GTK_CONTAINER(scroll), tree);
     for (int i = 1; i >= 0; i--) {
         GtkCellRenderer *cell = gtk_cell_renderer_text_new();
@@ -209,7 +225,11 @@ static void library_show(gboolean bookmarks) {
     }
     g_signal_connect(tree, "row-activated", G_CALLBACK(library_activate), dialog);
     gtk_widget_show_all(dialog);
-    g_autofree char *url = NULL;
+    gtk_widget_grab_focus(search);
+    g_signal_connect_swapped(model, "row-inserted", G_CALLBACK(library_refresh), &query);
+    g_signal_connect_swapped(model, "row-deleted", G_CALLBACK(library_refresh), &query);
+    library_refresh(&query);
+    char *url = NULL;
     for (;;) {
         int response = gtk_dialog_run(GTK_DIALOG(dialog));
         if (response == GTK_RESPONSE_NONE)
@@ -220,7 +240,8 @@ static void library_show(gboolean bookmarks) {
         }
         GtkTreeIter row, it;
         if (!gtk_tree_selection_get_selected(gtk_tree_view_get_selection(GTK_TREE_VIEW(tree)), NULL,
-                                             &row))
+                                             &row) &&
+            (response != GTK_RESPONSE_ACCEPT || !gtk_tree_model_get_iter_first(model, &row)))
             continue;
         gtk_tree_model_filter_convert_iter_to_child_iter(query.filter, &it, &row);
         if (response == 1)
@@ -232,6 +253,10 @@ static void library_show(gboolean bookmarks) {
         }
     }
     g_strfreev(query.terms);
+    return url;
+}
+static void library_show(gboolean bookmarks) {
+    g_autofree char *url = library_choose(bookmarks);
     if (url)
         open_url(url);
 }

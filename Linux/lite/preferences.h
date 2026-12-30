@@ -136,7 +136,7 @@ static void show_settings(void) {
     GtkWidget *delay=gtk_spin_button_new_with_range(0,1440,1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(delay),sleep_minutes);
     gtk_container_add(GTK_CONTAINER(box),delay);
-    settings_note(box,"Maximum live tabs (0 = unlimited)");
+    settings_note(box,"Maximum live tabs (2 recommended, 0 = unlimited)");
     GtkWidget *limit=gtk_spin_button_new_with_range(0,100,1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(limit),live_limit);
     gtk_container_add(GTK_CONTAINER(box),limit);
@@ -167,7 +167,9 @@ static void show_settings(void) {
         apply_palette();
         gtk_button_set_label(GTK_BUTTON(theme_item),theme_switch_label());
         sleep_minutes=gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(delay));
+        guint previous_limit=live_limit;
         live_limit=gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(limit));
+        if(live_limit && live_limit!=previous_limit && !saver)sleep_idle(NULL);
         schedule_sleep();
         if(exception) {
             if(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(exception)))

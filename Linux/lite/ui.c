@@ -42,6 +42,12 @@ static void open_url(const char *url) {
 #include "library.h"
 #include "session.h"
 #include "recovery.h"
+// Automatic sleeping restores by URL. Never discard a POST result or a
+// document whose committed request cannot be identified as a regular GET.
+static gboolean reloadable_page(WebKitWebView *w) {
+    Recovery *state=g_object_get_data(G_OBJECT(w),"recovery");
+    return state && state->committed_get && library_url(wk.web_view_get_uri(w));
+}
 #include "filters.h"
 #include "privacy.h"
 #include "sidebar.h"
