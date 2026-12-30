@@ -19,13 +19,13 @@ Fresh profiles target two live pages. Existing profiles keep their saved setting
 The Arch package includes optional weekly EasyList updates. With Python installed, run `systemctl --user enable --now kaze-browser-filters.timer` or run `kaze-browser-update-filters` for a single refresh.
 
 
-Run this command in a terminal on x86_64 Arch Linux. It installs Kaze and any missing dependencies **without a full system upgrade**.
+Run this command in a terminal on x86_64 Arch Linux. It requires Python 3 and installs the latest stable GitHub release and any missing dependencies **without a full system upgrade**.
 
 ```bash
-curl -fsSL https://5aranx.github.io/kaze-browser/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/5aranx/kaze-browser/main/packaging/arch/setup-repo.sh | bash
 ```
 
-The [installer](packaging/arch/setup-repo.sh) verifies the signing key fingerprint and database signature, then uses sudo to trust the Kaze key and enable the repository. It backs up `/etc/pacman.conf` before appending a missing entry. Only Kaze’s package database is refreshed. Review pacman’s transaction before confirming. Launch with `kaze-browser`.
+The [installer](packaging/arch/setup-repo.sh) checks GitHub on every run, verifies the signing key fingerprint, package signature, name and version, then uses `pacman -U --needed`. It keeps newer installed builds and stops if the latest signed package is unavailable. It uses sudo to trust the key and enable the Kaze repository for future updates, backing up `/etc/pacman.conf` before changes. Run the same command again to update directly from GitHub, even while the repository index is catching up. Launch with `kaze-browser`.
 
 #### Manual repository setup
 
@@ -53,7 +53,7 @@ SigLevel = Required TrustedOnly
 Server = https://5aranx.github.io/kaze-browser/arch/$arch
 ```
 
-Use the [setup script](packaging/arch/setup-repo.sh) to initialize just the Kaze repository and install the browser. If the repository is already synced, run `sudo pacman -S --needed kaze/kaze-browser-bin` or `yay -S kaze-browser-bin`. Launch with `kaze-browser`.
+Use the [setup script](packaging/arch/setup-repo.sh) for the latest GitHub release. If the repository is already synced, you can instead run `sudo pacman -S --needed kaze/kaze-browser-bin` or `yay -S kaze-browser-bin`. Launch with `kaze-browser`.
 
 #### Standalone Arch package
 
