@@ -237,7 +237,10 @@ static gboolean sleep_idle(gpointer unused) {
     guint live=0, removed=0;
     for(guint i=0;i<views->len;i++) live+=views->pdata[i]!=NULL;
     if(!live || (live==1 && view))return TRUE;
-    gboolean pressure=!feather && adaptive && memory_low();
+    // Reclaim eligible idle renderers while the user watches or listens.
+    // Keep the configured limit intact so normal tab behavior resumes on pause.
+    gboolean pressure=!feather && adaptive &&
+        (sustained_media(view,now) || sustained_media(companion,now) || memory_low(now));
     guint limit=(feather || pressure)?1:live_limit;
     if(!sleep_minutes && !limit)return TRUE;
     if(!sleep_minutes && live<=limit) return TRUE;

@@ -39,40 +39,107 @@ static void swipe_space(GtkGestureSwipe *gesture,double vx,double vy,gpointer da
     wanted_space=(active_space+(vx<0?1:-1)+(int)spaces->len)%spaces->len;
     send_event(52);
 }
+static void sample_free(gpointer data){
+    TaskSample *sample=data;
+    g_hash_table_unref(sample->previous);
+    g_free(sample);
+}
+// Read rollups away from GTK. Only one job may run per open dialog.
+// The task retains the label (and therefore its sample) until completion.
+static void sample_worker(GTask *task,gpointer label,gpointer data,GCancellable *cancel){
+    TaskSample *sample=data;
+    sample->now=g_get_monotonic_time();
+    sample->current=g_hash_table_new_full(g_direct_hash,g_direct_equal,NULL,g_free);
+    sample->delta=0;
+    sample->partial=FALSE;
+    sample->pss=tree_pss(getpid(),0,sample);
+    g_hash_table_unref(sample->previous);
+    sample->previous=sample->current;
+    g_task_return_boolean(task,TRUE);
+}
+static void sample_ready(GObject *label,GAsyncResult *result,gpointer data){
+    TaskSample *sample=data;
+    sample->busy=FALSE;
+    if(!gtk_widget_get_parent(GTK_WIDGET(label)))return;
+    long hz=sysconf(_SC_CLK_TCK);
+    g_autofree char *cpu=sample->last && sample->now>sample->last && hz>0 ?
+        g_strdup_printf("%.1f%%",100.*sample->delta*G_USEC_PER_SEC/hz/(sample->now-sample->last)):
+        g_strdup("…");
+    sample->last=sample->now;
+    guint sleeping=0;
+    GtkListBox *list=g_object_get_data(label,"list");
+    for(int i=0;i<recorded;i++){
+        GtkListBoxRow *row=gtk_list_box_get_row_at_index(list,i);
+        if(!row)break;
+        GtkWidget *item=gtk_bin_get_child(GTK_BIN(row));
+        WebKitWebView *w=(guint)i<views->len?views->pdata[i]:NULL;
+        const char *state;
+        if(!w){
+            g_autofree char *url=tab_value(i,"url");
+            state=url && *url?"Sleeping":"Home";
+            if(url && *url)sleeping++;
+        }else state=w==floating_view?"Floating":playing(w)?"Playing":w==view || w==companion?
+            "Visible":wk.web_view_is_loading(w)?"Loading":"Background";
+        g_autofree char *line=g_strdup_printf("%s  ·  %s",state,(char *)g_object_get_data(G_OBJECT(item),"title"));
+        gtk_label_set_text(GTK_LABEL(item),line);
+    }
+    g_autofree char *summary=g_strdup_printf("CPU %s   ·   RAM %.1f MiB%s   ·   %u of %d tabs sleeping",
+        cpu,sample->pss/1024.,sample->partial?"*":"",sleeping,recorded);
+    gtk_label_set_text(GTK_LABEL(label),summary);
+}
+static gboolean sample_start(gpointer label){
+    TaskSample *sample=g_object_get_data(label,"sample");
+    if(!sample->busy){
+        sample->busy=TRUE;
+        GTask *task=g_task_new(label,NULL,sample_ready,sample);
+        g_task_set_task_data(task,sample,NULL);
+        g_task_run_in_thread(task,sample_worker);
+        g_object_unref(task);
+    }
+    return G_SOURCE_CONTINUE;
+}
 static void task_manager(void) {
     GtkWidget *dlg=gtk_dialog_new_with_buttons("Kaze tasks",GTK_WINDOW(window),GTK_DIALOG_MODAL,
         "Close",GTK_RESPONSE_CLOSE,"Switch",1,"Unload selected",2,NULL);
     GtkWidget *box=gtk_dialog_get_content_area(GTK_DIALOG(dlg));
     gtk_container_set_border_width(GTK_CONTAINER(box),16);
-    g_autofree char *summary=g_strdup_printf("%.1f MiB readable process-tree PSS   ·   %d tabs",tree_pss(getpid(),0)/1024.,recorded);
-    gtk_container_add(GTK_CONTAINER(box),gtk_label_new(summary));
+    GtkWidget *summary=gtk_label_new("Measuring browser processes…");
+    gtk_widget_set_margin_bottom(summary,12);
+    gtk_widget_set_tooltip_text(summary,"CPU uses 100% per core. RAM is process-tree PSS. An asterisk indicates incomplete readings.");
+    gtk_container_add(GTK_CONTAINER(box),summary);
     GtkWidget *scroll=gtk_scrolled_window_new(NULL,NULL);
     gtk_widget_set_size_request(scroll,480,300);
     gtk_container_add(GTK_CONTAINER(box),scroll);
     GtkWidget *list=gtk_list_box_new();
     gtk_container_add(GTK_CONTAINER(scroll),list);
     for(int i=0;i<recorded;i++){
-        WebKitWebView *w=(guint)i<views->len?views->pdata[i]:NULL;
         g_autofree char *title=tab_value(i,"title"), *alias=tab_value(i,"alias"), *url=tab_value(i,"url");
-        const char *state=!w?"Inactive":playing(w)?"Playing":w==view || w==companion?"Visible":wk.web_view_is_loading(w)?"Loading":"Background";
-        g_autofree char *line=g_strdup_printf("%s  ·  %s  ·  %s",state,(char *)spaces->pdata[ui_restore(-3-i)],
+        char *line=g_strdup_printf("%s  ·  %s",(char *)spaces->pdata[ui_restore(-3-i)],
             alias?alias:title&&*title?title:url&&*url?url:"Home");
         GtkWidget *label=gtk_label_new(line);
+        g_object_set_data_full(G_OBJECT(label),"title",line,g_free);
         gtk_label_set_ellipsize(GTK_LABEL(label),PANGO_ELLIPSIZE_END);
         gtk_label_set_xalign(GTK_LABEL(label),0);
         gtk_widget_set_margin_top(label,7);
         gtk_widget_set_margin_bottom(label,7);
         gtk_container_add(GTK_CONTAINER(list),label);
     }
+    TaskSample *sample=g_new0(TaskSample,1);
+    sample->previous=g_hash_table_new_full(g_direct_hash,g_direct_equal,NULL,g_free);
+    g_object_set_data_full(G_OBJECT(summary),"sample",sample,sample_free);
+    g_object_set_data(G_OBJECT(summary),"list",list);
     gtk_widget_show_all(dlg);
+    sample_start(summary);
+    guint timer=g_timeout_add(2000,sample_start,summary);
     int answer=gtk_dialog_run(GTK_DIALOG(dlg));
+    g_source_remove(timer);
     GtkListBoxRow *row=gtk_list_box_get_selected_row(GTK_LIST_BOX(list));
     if(row){
         int i=gtk_list_box_row_get_index(row);
         if(answer==1)send_event(100+i);
         if(answer==2 && (guint)i<views->len){
             WebKitWebView *w=views->pdata[i];
-            if(w && w!=view && w!=companion && !playing(w) && !wk.web_view_is_loading(w)){
+            if(!protected_tab(w) && reloadable_page(w)){
                 discard(i);schedule_trim();
             } else gtk_widget_error_bell(window);
         }
@@ -101,7 +168,7 @@ static void customize(void) {
     gtk_box_set_spacing(GTK_BOX(box),6);
     GtkWidget *dual=option(box,"Show a second toolbar for quick actions",dual_toolbar);
     GtkWidget *external=option(box,"Preview external links from pinned tabs and Essentials",external_peek);
-    GtkWidget *low=option(box,"Sleep eligible tabs below 1/6 available system RAM",adaptive);
+    GtkWidget *low=option(box,"Sleep idle tabs under memory pressure or during playback",adaptive);
     GtkWidget *lean=option(box,"Feather mode · keep one eligible page live",feather);
     GtkWidget *strict=option(box,"Limit WebGL fingerprinting on new pages",strict_surface);
     g_autofree char *host=site_host(view);

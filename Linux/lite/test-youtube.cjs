@@ -66,8 +66,13 @@ async function check() {
     const label = {...root, parentElement: branch, childElementCount: 0,
         textContent: 'Sponsored', closest: selector => selector.includes("badge") ? label : null, matches: () => true,
         toggleAttribute: (name, on) => marks.push([name, on])};
-    const clock = {...root, closest: selector => selector.includes(".ytp-time-display") ? clock : null};
-    mutations([{target: clock, addedNodes: [branch]}]);
+    let clockChecks = 0;
+    const clock = {...root, closest: selector => {
+        clockChecks++;
+        return selector.includes(".ytp-time-display") ? clock : null;
+    }};
+    mutations(Array.from({length: 30}, () => ({target: clock, addedNodes: [branch]})));
+    assert.equal(clockChecks, 1);
     assert.equal(scans, 0);
     mutations([{target: clock, addedNodes: [{...root}]},
                {target: page.document, addedNodes: [root]},

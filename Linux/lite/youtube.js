@@ -41,12 +41,18 @@
     new MutationObserver(changes => {
         // A single insertion can generate hundreds of nested change records.
         // Scan each new subtree once, in this microtask, before the next paint.
-        let roots, parents, labels;
+        let roots, parents, labels, previousParent, skip;
         for (const change of changes) {
             const parent = change.target.nodeType === 1 ? change.target : change.target.parentElement;
             // Timecodes and captions change throughout playback. They never
             // contain feed cards. Keep processing other records in this batch.
-            if (parent?.closest?.('.ytp-time-display, .ytp-caption-window-container, .ytp-progress-bar')) continue;
+            // A caption can update several text nodes with the same parent.
+            // Cache only for this synchronous batch so reparenting stays safe.
+            if (parent !== previousParent) {
+                previousParent = parent;
+                skip = parent?.closest?.('.ytp-time-display, .ytp-caption-window-container, .ytp-progress-bar');
+            }
+            if (skip) continue;
             if (!roots) {
                 roots = new Set();
                 parents = new Set();
@@ -58,6 +64,8 @@
             }
         }
         if (!roots) return;
+        // If a whole card was just inserted, its descendants are included
+        // in the root scan below. Avoid walking their ancestry twice.
         for (const parent of parents) {
             if (roots.has(parent)) continue;
             const label = parent.closest(badge);
@@ -107,9 +115,9 @@
             get: () => value, set: next => { value = filter(next); }
         });
     }
-    JSON.parse = function(...args) {
-        const value = Reflect.apply(parse, this, args);
-        if (typeof args[0] !== 'string' || !adMarker.test(args[0])) return value;
+    JSON.parse = function(input, reviver) {
+        const value = parse(input, reviver);
+        if (typeof input !== 'string' || !adMarker.test(input)) return value;
         return filterResponse(value);
     };
     // Subsequent videos can arrive through Fetch or XMLHttpRequest, without

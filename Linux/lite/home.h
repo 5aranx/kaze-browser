@@ -58,9 +58,10 @@ static void fit_home(GtkWidget *widget, GtkAllocation *a, gpointer box) {
     int offset = MAX(0,MIN(a->height/5,a->height-240));
     if (offset != gtk_widget_get_margin_bottom(box)) gtk_widget_set_margin_bottom(box,offset);
 }
-static void init_home(void) {
-    home = gtk_overlay_new();
-    gtk_box_pack_start(GTK_BOX(page),home,TRUE,TRUE,0);
+// Starting on a restored URL should not allocate a second search field,
+// shortcut buttons or their styling. Only the first visible Home needs them.
+static void build_home(GtkWidget *widget, gpointer unused) {
+    if(home_search)return;
     GtkWidget *art = gtk_drawing_area_new();
     gtk_container_add(GTK_CONTAINER(home),art);
     g_signal_connect(art,"draw",G_CALLBACK(paint_home),NULL);
@@ -92,4 +93,12 @@ static void init_home(void) {
         "#kaze-home button {padding:11px;min-width:22px;min-height:22px;border-radius:24px;}",-1,NULL);
     gtk_style_context_add_provider_for_screen(gtk_widget_get_screen(window),GTK_STYLE_PROVIDER(style),600);
     g_object_unref(style);
+    gtk_widget_show(art);
+    gtk_widget_show_all(box);
+}
+static void init_home(void) {
+    home = gtk_overlay_new();
+    gtk_widget_set_no_show_all(home,TRUE);
+    gtk_box_pack_start(GTK_BOX(page),home,TRUE,TRUE,0);
+    g_signal_connect(home,"show",G_CALLBACK(build_home),NULL);
 }

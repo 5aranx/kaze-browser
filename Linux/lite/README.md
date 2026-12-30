@@ -4,6 +4,14 @@
 
 Run `./kaze` or `./kaze --private https://example.org` on x86-64 Linux. Kaze uses the system GTK 3, JSON-GLib and WebKitGTK 4.1 (2.40 or newer). The runtime packages on Arch Linux are `gtk3`, `json-glib` and `webkit2gtk-4.1`. Other distributions may require a local build for glibc compatibility. The executable uses no Python interpreter. Keep your system WebKitGTK updated.
 
+## Version 1.4.0
+
+- **Playback and memory.** On machines with up to four logical processors Kaze requests smaller JavaScriptCore heap growth factors and skips the top FTL compilation tier. This leaves other JIT tiers available but may reduce throughput for compute-heavy JavaScript. Set `KAZE_SYSTEM_JS=1` before launch to use the engine defaults. These are implementation-specific settings tested on WebKitGTK 4.1. Kaze keeps video quality, hardware decoder priority and ad blocking intact.
+- **Adaptive sleep.** During sustained playback in the active tab or a split pane, Kaze can release eligible background tabs after 60 seconds idle. Brief previews under 30 seconds do not trigger this policy. Turn it off in Memory. Starting on a URL also defers Home controls until the first blank tab.
+- **Kaze tasks.** See CPU usage (100% per core), RAM and sleeping tabs. The dashboard samples every two seconds only while open. An asterisk indicates a partial memory reading.
+- **Floating player.** Press Ctrl+Shift+P, then use Space to pause or resume, the arrow keys to seek ten seconds, M to mute the tab or Esc to return. Sidebar motion now eases in and out.
+- **Updates.** Ctrl+, → Updates checks for stable releases on request using curl. Weekly EasyList updates are optional and require a standard profile, Python 3 and an installed systemd user timer. Manage ad blocking per site under Privacy.
+
 ## Version 1.3.4
 
 Kaze prefers the optional GStreamer libav VP9 decoder over libvpx for software playback. Primary-ranked hardware decoders still take priority. Kaze keeps existing `GST_PLUGIN_FEATURE_RANK` overrides. To compare with the system defaults, run `GST_PLUGIN_FEATURE_RANK='' ./kaze`. This does not cap resolution or frame rate. YouTube feed filtering skips timecode, progress bar and caption updates while still checking new cards.
@@ -121,11 +129,11 @@ Local search matches words in any order across titles and addresses. For example
 | Wind mode | Ctrl+Alt+S hides both toolbars until you hover over an edge. |
 | Reader mode | Toggle a reading stylesheet for the current document. Works best on article pages. |
 | Customize Kaze | Set page radius, animation duration, extra shortcuts, second toolbar, Peek trigger and automatic previews for external links from pins. |
-| Task manager | Shows a snapshot of readable Linux process-tree PSS and tab activity. Select a tab to switch to it or unload an eligible background tab. WebKitGTK does not expose reliable per-tab PSS. |
+| Task manager | Shows live CPU, process-tree PSS and tab activity. Select a tab to switch to it or unload an eligible background tab. WebKitGTK does not expose reliable per-tab PSS. |
 
 **Storage.** Each workspace uses its own WebKit cookie and website storage context when first loaded. The first workspace retains the pre-upgrade profile. Other Standard workspaces start with fresh website sessions under `SearchLite/containers/`. Kaze still shares the browser library, preferences, extensions and downloads across workspaces within the window. Closing a Guest or Ghost window discards all its workspaces. A site may still require authentication.
 
-**Memory.** In Customize Kaze, enable adaptive sleeping to target one live page when Linux reports less than one sixth of system memory available. Feather mode applies that target continuously. Both protect visible, pinned, loading and audible pages and detect playing top-level HTML media. Muted embeds can be missed. Manual unload and immediate Memory Saver can interrupt playback. Save drafts first. Background containers may keep network processes alive.
+**Memory.** In Customize Kaze, enable adaptive sleeping to target one live page when Linux reports less than one sixth of system memory available or playback continues for at least 30 seconds. Feather mode applies that target continuously. Both protect visible, pinned, loading and audible pages and detect playing top-level HTML media. Muted embeds can be missed. Manual unload and immediate Memory Saver can interrupt playback. Save drafts first. Background containers may keep network processes alive.
 
 **Privacy.** Customize Kaze can disable WebGL for newly created views and deny permission requests on the current host. These options reduce exposure but do not prevent all fingerprinting. To choose a DNS resolver on Linux, run `./kaze-dns RESOLVER_IP --guest` with a trusted IPv4 address and Bubblewrap installed. This optional Bash launcher gives the process tree a private resolver configuration, leaving host files unchanged. It uses ordinary DNS. Proxies, caches and applications using their own resolver may behave differently.
 

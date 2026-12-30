@@ -22,12 +22,51 @@ static gboolean close_video(GtkWidget *widget,GdkEvent *event,gpointer unused) {
     return_video();
     return TRUE;
 }
+enum { VIDEO_REWIND,VIDEO_TOGGLE,VIDEO_FORWARD,VIDEO_MUTE,VIDEO_RETURN };
+static void video_action(GtkButton *button,gpointer data){
+    int action=GPOINTER_TO_INT(data);
+    if(!floating_view)return;
+    if(action==VIDEO_RETURN){
+        guint index;
+        if(floating_view!=view && g_ptr_array_find(views,floating_view,&index))
+            send_event(100+index);
+        return_video();
+        gtk_window_present(GTK_WINDOW(window));
+        return;
+    }
+    if(action==VIDEO_MUTE){
+        wk.web_view_set_is_muted(floating_view,!wk.web_view_get_is_muted(floating_view));
+        return;
+    }
+    static const char *scripts[]={
+        "globalThis.kazeVideo?.(-10)",
+        "globalThis.kazeVideo?.(0)",
+        "globalThis.kazeVideo?.(10)"
+    };
+    wk.web_view_evaluate_javascript(floating_view,scripts[action],-1,"kaze-video",NULL,NULL,NULL,NULL);
+}
+static gboolean video_key(GtkWidget *widget,GdkEventKey *event,gpointer data){
+    if(event->state&(GDK_CONTROL_MASK|GDK_MOD1_MASK|GDK_SUPER_MASK))return FALSE;
+    int action;
+    switch(event->keyval){
+        case GDK_KEY_Escape:action=VIDEO_RETURN;break;
+        case GDK_KEY_Left:action=VIDEO_REWIND;break;
+        case GDK_KEY_Right:action=VIDEO_FORWARD;break;
+        case GDK_KEY_m:case GDK_KEY_M:action=VIDEO_MUTE;break;
+        case GDK_KEY_space:
+            if(GTK_IS_BUTTON(gtk_window_get_focus(GTK_WINDOW(widget))))return FALSE;
+            action=VIDEO_TOGGLE;break;
+        default:return FALSE;
+    }
+    video_action(NULL,GINT_TO_POINTER(action));
+    return TRUE;
+}
 static void float_video(void) {
     if(floating_view){return_video();return;}
     if(!view || companion)return;
     floating_window=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     GtkWindow *popup=GTK_WINDOW(floating_window);
-    gtk_window_set_default_size(popup,480,270);
+    gtk_window_set_default_size(popup,480,310);
     gtk_window_set_title(popup,"Kaze · Picture in picture");
     gtk_window_set_transient_for(popup,GTK_WINDOW(window));
     gtk_window_set_keep_above(popup,TRUE);
@@ -38,7 +77,25 @@ static void float_video(void) {
     g_signal_connect(view,"destroy",G_CALLBACK(floating_destroyed),NULL);
     g_signal_connect(popup,"delete-event",G_CALLBACK(close_video),NULL);
     transfer_page(GTK_WIDGET(view),box);
+    // Keep the controls outside the page. No playback polling or extra web view.
+    GtkWidget *bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+    gtk_widget_set_halign(bar,GTK_ALIGN_CENTER);
+    gtk_container_set_border_width(GTK_CONTAINER(bar),4);
+    gtk_box_pack_end(GTK_BOX(box),bar,FALSE,FALSE,0);
+    const char *icons[]={"media-seek-backward-symbolic","media-playback-start-symbolic",
+        "media-seek-forward-symbolic","audio-volume-muted-symbolic","window-restore-symbolic"};
+    const char *tips[]={"Back 10 seconds (Left)","Play or pause (Space)",
+        "Forward 10 seconds (Right)","Mute or unmute tab (M)","Return to tab (Esc)"};
+    for(guint i=0;i<G_N_ELEMENTS(icons);i++){
+        GtkWidget *control=gtk_button_new_from_icon_name(icons[i],GTK_ICON_SIZE_MENU);
+        gtk_widget_set_focus_on_click(control,FALSE);
+        gtk_widget_set_tooltip_text(control,tips[i]);
+        g_signal_connect(control,"clicked",G_CALLBACK(video_action),GUINT_TO_POINTER(i));
+        gtk_container_add(GTK_CONTAINER(bar),control);
+    }
+    g_signal_connect(popup,"key-press-event",G_CALLBACK(video_key),NULL);
     gtk_widget_show_all(floating_window);
+    gtk_widget_grab_focus(GTK_WIDGET(view));
     const char *script=
         "(()=>{const v=[...document.querySelectorAll('video')].find(v=>!v.paused)||document.querySelector('video');"
         "if(!v)return;const before=v.controls;v.controls=true;"
@@ -46,7 +103,9 @@ static void float_video(void) {
         "'body *{visibility:hidden!important} body *:has(video){transform:none!important;filter:none!important;contain:none!important;overflow:visible!important} "
         "video[data-kaze-video]{visibility:visible!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;background:black!important;object-fit:contain!important}';"
         "v.setAttribute('data-kaze-video','');document.head.append(style);"
-        "globalThis.restoreVideo=()=>{style.remove();v.controls=before;v.removeAttribute('data-kaze-video');delete globalThis.restoreVideo}})()";
+        "globalThis.kazeVideo=d=>{if(!d){if(v.paused)v.play().catch(()=>{});else v.pause()}"
+        "else if(v.seekable.length){const t=v.currentTime+d;v.currentTime=Math.max(v.seekable.start(0),Math.min(t,v.seekable.end(v.seekable.length-1)))}};"
+        "globalThis.restoreVideo=()=>{delete globalThis.kazeVideo;style.remove();v.controls=before;v.removeAttribute('data-kaze-video');delete globalThis.restoreVideo}})()";
     wk.web_view_evaluate_javascript(view,script,-1,"kaze-video",NULL,NULL,NULL,NULL);
 }
 

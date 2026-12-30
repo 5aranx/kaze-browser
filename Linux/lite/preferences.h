@@ -67,6 +67,7 @@ static void settings_note(GtkWidget *box,const char *text) {
     gtk_widget_set_name(note,"settings-note");
     gtk_container_add(GTK_CONTAINER(box),note);
 }
+#include "updates.h"
 static void show_settings(void) {
     GtkWidget *dialog=gtk_dialog_new_with_buttons("Kaze Settings",GTK_WINDOW(window),
         GTK_DIALOG_MODAL|GTK_DIALOG_DESTROY_WITH_PARENT,"Cancel",GTK_RESPONSE_CANCEL,
@@ -126,12 +127,13 @@ static void show_settings(void) {
     if(host) {
         g_autofree char *label=g_strdup_printf("Allow ads on %.96s",host);
         exception=option(box,label,g_hash_table_contains(allowed,host));
+        g_object_bind_property(blocking,"active",exception,"sensitive",G_BINDING_SYNC_CREATE);
     }
     settings_note(box,"Reload open pages after changing blocking. Open a website to change its individual permissions.");
     GtkWidget *strict=option(box,"Limit WebGL fingerprinting on new pages",strict_surface);
     if(private_mode)settings_note(box,"These settings apply to this private session only.");
     box=settings_page(stack,"Memory","Sleeping tabs");
-    GtkWidget *low=option(box,"Sleep eligible tabs when system memory is low",adaptive);
+    GtkWidget *low=option(box,"Sleep idle tabs under memory pressure or during playback",adaptive);
     settings_note(box,"Sleep inactive tabs after (minutes, 0 = off)");
     GtkWidget *delay=gtk_spin_button_new_with_range(0,1440,1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(delay),sleep_minutes);
@@ -141,6 +143,7 @@ static void show_settings(void) {
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(limit),live_limit);
     gtk_container_add(GTK_CONTAINER(box),limit);
     settings_note(box,"Sleeping tabs reload from their URLs. Active media, detected edits, loading pages and split tabs stay awake. Immediate Memory Saver can unload pinned tabs. Save work before switching.");
+    update_settings(stack);
     gtk_widget_show_all(dialog);
     if(gtk_dialog_run(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT) {
         light=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(theme));

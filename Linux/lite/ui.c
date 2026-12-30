@@ -1226,6 +1226,15 @@ void ui_start(int priv) {
     // Prefer libav for software VP9 playback. Keep primary-ranked hardware
     // decoders ahead of both, retain libvpx as fallback and respect overrides.
     g_setenv("GST_PLUGIN_FEATURE_RANK", "avdec_vp9:255,vp9dec:254", FALSE);
+    // On small CPUs, leave capacity for the decoder and compositor. Keep
+    // the baseline and DFG JITs, skip the most expensive compilation tier,
+    // and reduce heap growth without imposing a hard cap or forcing GC.
+    // Apply before GTK starts threads. Explicit runtime options win.
+    if (g_get_num_processors() <= 4 && !g_getenv("KAZE_SYSTEM_JS")) {
+        g_setenv("JSC_useFTLJIT", "false", FALSE);
+        g_setenv("JSC_smallHeapGrowthFactor", "1.6", FALSE);
+        g_setenv("JSC_mediumHeapGrowthFactor", "1.4", FALSE);
+    }
     select_mode(priv);
     g_autofree char *executable=g_file_read_link("/proc/self/exe",NULL);
     g_set_prgname(executable && g_str_has_suffix(executable,"/kaze-browser") ? "kaze-browser" : "kaze");

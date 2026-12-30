@@ -1,7 +1,37 @@
 // WebKitGTK can share processes. Report the process tree, never apportion it by tab.
 #include <unistd.h>
-static guint64 tree_pss(int pid,int depth) {
-    if(depth>12)return 0;
+// Track individual process deltas so closing a renderer cannot reset CPU
+// usage for the whole tree. A reused PID starts a new baseline.
+typedef struct {
+    guint64 start, ticks;
+} ProcessTicks;
+typedef struct {
+    GHashTable *previous, *current;
+    gint64 last, now;
+    guint64 pss, delta;
+    gboolean busy, partial;
+} TaskSample;
+static void process_ticks(int pid,TaskSample *sample){
+    char path[64];
+    g_snprintf(path,sizeof path,"/proc/%d/stat",pid);
+    g_autofree char *line=NULL;
+    if(!g_file_get_contents(path,&line,NULL,NULL))return;
+    // The command name is parenthesized and can contain spaces and ')'.
+    const char *end=strrchr(line,')');
+    if(!end || end[1]!=' ')return;
+    g_auto(GStrv) fields=g_strsplit(end+2," ",21);
+    if(g_strv_length(fields)<20)return;
+    ProcessTicks *next=g_new(ProcessTicks,1);
+    next->start=g_ascii_strtoull(fields[19],NULL,10);
+    next->ticks=g_ascii_strtoull(fields[11],NULL,10)+g_ascii_strtoull(fields[12],NULL,10);
+    ProcessTicks *old=g_hash_table_lookup(sample->previous,GINT_TO_POINTER(pid));
+    if(old && old->start==next->start && next->ticks>=old->ticks)
+        sample->delta+=next->ticks-old->ticks;
+    g_hash_table_insert(sample->current,GINT_TO_POINTER(pid),next);
+}
+static guint64 tree_pss(int pid,int depth,TaskSample *sample) {
+    if(depth>12 || g_hash_table_contains(sample->current,GINT_TO_POINTER(pid)))return 0;
+    process_ticks(pid,sample);
     char path[128];
     g_autofree char *rollup=NULL,*children=NULL;
     g_snprintf(path,sizeof path,"/proc/%d/smaps_rollup",pid);
@@ -10,6 +40,7 @@ static guint64 tree_pss(int pid,int depth) {
         char *line=strstr(rollup,"\nPss:");
         if(line)total=g_ascii_strtoull(line+5,NULL,10);
     }
+    if(!total)sample->partial=TRUE;
     g_snprintf(path,sizeof path,"/proc/%d/task",pid);
     g_autoptr(GDir) tasks=g_dir_open(path,0,NULL);
     if(!tasks)return total;
@@ -19,18 +50,34 @@ static guint64 tree_pss(int pid,int depth) {
         g_clear_pointer(&children,g_free);
         if(!g_file_get_contents(path,&children,NULL,NULL))continue;
         g_auto(GStrv) ids=g_strsplit(children," ",-1);
-        for(char **p=ids;*p;p++)if(**p)total+=tree_pss(atoi(*p),depth+1);
+        for(char **p=ids;*p;p++)if(**p)total+=tree_pss(atoi(*p),depth+1,sample);
     }
     return total;
 }
-static gboolean memory_low(void){
+// Tab metadata can change many times per second. Coalesce /proc reads on
+// those callbacks, keeping the existing sleep timer as the idle backstop.
+static gboolean memory_low(gint64 now){
+    static gint64 refresh;
+    static gboolean low;
+    if(now<refresh)return low;
+    refresh=now+5LL*G_USEC_PER_SEC;
+    low=FALSE;
     g_autofree char *info=NULL;
     if(!g_file_get_contents("/proc/meminfo",&info,NULL,NULL))return FALSE;
     char *a=strstr(info,"MemAvailable:"), *t=strstr(info,"MemTotal:");
-    return a && t && g_ascii_strtoull(a+13,NULL,10)<g_ascii_strtoull(t+9,NULL,10)/6;
+    low=a && t && g_ascii_strtoull(a+13,NULL,10)<g_ascii_strtoull(t+9,NULL,10)/6;
+    return low;
+}
+// Use transitions already sent by the isolated media script. Don't poll the
+// player or change the playback pipeline. Ignore brief previews and sounds.
+static gboolean sustained_media(WebKitWebView *web, gint64 now){
+    if(!web || !g_object_get_data(G_OBJECT(web),"media"))return FALSE;
+    gint64 start=GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(web),"media-start"));
+    return start && now-start>=30LL*G_USEC_PER_SEC;
 }
 static void media_event(WebKitUserContentManager *m,gpointer result,WebKitWebView *web){
     guint n=GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(web),"media"));
+    if(!n)g_object_set_data(G_OBJECT(web),"media-start",GSIZE_TO_POINTER(g_get_monotonic_time()));
     g_object_set_data(G_OBJECT(web),"media",GUINT_TO_POINTER(n+1));
 }
 static void media_stop(WebKitUserContentManager *m,gpointer result,WebKitWebView *web){

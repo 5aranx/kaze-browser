@@ -56,7 +56,7 @@ static void organize(GtkMenuItem *item,gpointer data) {
         return;
     }
     if(action==56){
-        if(web && web!=view && web!=companion){discard(source_index);schedule_trim();}
+        if(!protected_tab(web) && reloadable_page(web)){discard(source_index);schedule_trim();}
         return;
     }
     if (action==41 || action==49 || action==50) {
@@ -105,7 +105,7 @@ static gboolean row_press(GtkWidget *button,GdkEventButton *e,gpointer data) {
     GtkWidget *menu=gtk_menu_new();
     for (guint i=0;i<G_N_ELEMENTS(ids);i++) {
         if((ids[i]==48 && !rank) || (ids[i]==50 && !folder) ||
-           (ids[i]==55 && !web) || (ids[i]==56 && (!web || web==view || web==companion)))continue;
+           (ids[i]==55 && !web) || (ids[i]==56 && (protected_tab(web) || !reloadable_page(web))))continue;
         GtkWidget *item=labels[i]?gtk_menu_item_new_with_label(labels[i]):gtk_separator_menu_item_new();
         gtk_menu_shell_append(GTK_MENU_SHELL(menu),item);
         if (labels[i]) g_signal_connect(item,"activate",G_CALLBACK(organize),GINT_TO_POINTER(ids[i]));

@@ -6,6 +6,19 @@
 
 static int stage;
 static WebKitWebView *first;
+static void check_sustained_media(WebKitWebView *web) {
+    media_event(NULL,NULL,web);
+    gint64 start=GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(web),"media-start"));
+    g_assert(!sustained_media(web,start+29LL*G_USEC_PER_SEC));
+    g_assert(sustained_media(web,start+30LL*G_USEC_PER_SEC));
+    // A second embed joining and leaving doesn't stop the first one.
+    media_event(NULL,NULL,web);
+    media_stop(NULL,NULL,web);
+    g_assert(sustained_media(web,start+31LL*G_USEC_PER_SEC));
+    media_stop(NULL,NULL,web);
+    g_assert(!sustained_media(web,start+31LL*G_USEC_PER_SEC));
+    g_print("Sustained playback grace and pause OK\n");
+}
 static gboolean search_dialog(gpointer unused) {
     GList *windows = gtk_window_list_toplevels();
     gboolean tested = FALSE;
@@ -32,6 +45,26 @@ static gboolean close_dialog(gpointer unused) {
         if (GTK_IS_DIALOG(n->data) && gtk_widget_get_visible(n->data))
             gtk_dialog_response(n->data, GTK_RESPONSE_CLOSE);
     g_list_free(windows);
+    return G_SOURCE_REMOVE;
+}
+static gboolean check_dashboard(gpointer unused){
+    GList *windows=gtk_window_list_toplevels();
+    GtkWidget *dlg=NULL;
+    for(GList *n=windows;n;n=n->next)
+        if(GTK_IS_DIALOG(n->data) && gtk_widget_get_visible(n->data) &&
+                !g_strcmp0(gtk_window_get_title(n->data),"Kaze tasks"))dlg=n->data;
+    g_list_free(windows);
+    g_assert(dlg);
+    GtkWidget *content=gtk_dialog_get_content_area(GTK_DIALOG(dlg));
+    GList *children=gtk_container_get_children(GTK_CONTAINER(content));
+    GtkWidget *summary=children->data;
+    g_list_free(children);
+    g_assert(GTK_IS_LABEL(summary));
+    const char *text=gtk_label_get_text(GTK_LABEL(summary));
+    if(!strstr(text,"%"))return G_SOURCE_CONTINUE;
+    g_assert(strstr(text,"CPU ") && strstr(text,"MiB") && strstr(text,"tabs sleeping"));
+    g_print("Live dashboard OK: %s\n",text);
+    gtk_dialog_response(GTK_DIALOG(dlg),GTK_RESPONSE_CLOSE);
     return G_SOURCE_REMOVE;
 }
 static gboolean drive(gpointer unused) {
@@ -73,7 +106,11 @@ static gboolean drive(gpointer unused) {
             g_print("YouTube transparency and restoration OK\n");
             float_video();
             g_assert(floating_view==view && gtk_widget_get_toplevel(GTK_WIDGET(view))==floating_window);
-            return_video();
+            g_assert(video_key(floating_window,&(GdkEventKey){.keyval=GDK_KEY_m},NULL));
+            g_assert(wk.web_view_get_is_muted(view));
+            g_assert(video_key(floating_window,&(GdkEventKey){.keyval=GDK_KEY_m},NULL));
+            g_assert(!wk.web_view_get_is_muted(view));
+            g_assert(video_key(floating_window,&(GdkEventKey){.keyval=GDK_KEY_Escape},NULL));
             g_assert(!floating_view && gtk_widget_get_parent(GTK_WIDGET(view))==page);
             g_print("Floating player window and return OK\n");
             stage=0;
@@ -136,7 +173,7 @@ static gboolean drive(gpointer unused) {
             dual_toolbar=TRUE;
             apply_layout();
             g_assert(gtk_widget_get_visible(second_bar));
-            g_timeout_add(100,close_dialog,NULL);task_manager();
+            g_timeout_add(100,check_dashboard,NULL);task_manager();
             g_timeout_add(100,close_dialog,NULL);customize();
             g_print("Container cookies, storage, rename, mute, duplicate, Feather and task manager OK\n");
             source_index=0;
@@ -228,11 +265,24 @@ static gboolean drive(gpointer unused) {
         if (!title || !g_str_equal(title, "injected:blocked"))
             return TRUE;
         g_assert(filter);
-        g_assert(!gtk_widget_get_visible(home));
+        g_assert(!gtk_widget_get_visible(home) && !home_search && !landscape);
         g_assert_cmpstr(wk.user_content_filter_get_identifier(filter), ==, FILTER_KEY);
         first = view;
         g_timeout_add(120,close_dialog,NULL);
         show_settings();
+        {
+            const char *release="{\"tag_name\":\"v1.10.0\",\"draft\":false,\"prerelease\":false}";
+            g_autofree char *newer=release_notice(release,"1.9.5");
+            g_autofree char *same=release_notice(release,"1.10.0");
+            g_autofree char *older=release_notice(release,"2.0.0");
+            g_assert_cmpstr(newer,==,"Kaze 1.10.0 is available");
+            g_assert_cmpstr(same,==,"Kaze is up to date");
+            g_assert_cmpstr(older,==,same);
+            g_assert_null(release_notice("{\"tag_name\":\"v2.0.0\",\"draft\":false,\"prerelease\":true}","1.0.0"));
+            g_assert_null(release_notice("{}",KAZE_VERSION));
+            g_assert_null(release_notice("invalid",KAZE_VERSION));
+            g_print("Stable release checks OK\n");
+        }
         bookmark_toggle();
         g_assert(library_marked());
         {
@@ -362,6 +412,7 @@ static gboolean drive(gpointer unused) {
         g_object_set_data(G_OBJECT(companion),"idle",GSIZE_TO_POINTER(1));
         sleep_idle(NULL);
         g_assert(companion);
+        check_sustained_media(companion);
         g_assert(may_evict(TRUE,3,2,G_USEC_PER_SEC));
         g_assert(!may_evict(TRUE,2,2,G_USEC_PER_SEC));
         g_assert(!may_evict(TRUE,2,0,59LL*G_USEC_PER_SEC));

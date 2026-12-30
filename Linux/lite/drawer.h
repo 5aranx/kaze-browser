@@ -32,8 +32,9 @@ static gboolean drawer_frame(GtkWidget *widget, GdkFrameClock *clock,
   double duration = (drawer_open ? 3000. : 2450.) * speed *
                     MAX(.35, fabs(drawer_open - drawer_from));
   double t = CLAMP((now - drawer_start) / duration, 0., 1.);
-  // Respond on the first moving frame and settle gently at either end.
-  double eased = 1. - (1. - t) * (1. - t) * (1. - t);
+  // A smooth start avoids a large first-frame jump after the edge dwell.
+  // Short reversals also decelerate to rest without overshooting.
+  double eased = t * t * (3. - 2. * t);
   drawer_position(drawer_from + (drawer_open - drawer_from) * eased);
   if (t < 1)
     return G_SOURCE_CONTINUE;
@@ -41,6 +42,8 @@ static gboolean drawer_frame(GtkWidget *widget, GdkFrameClock *clock,
   return G_SOURCE_REMOVE;
 }
 static void move_drawer(gboolean open, gboolean animate) {
+  if (drawer_tick && open == drawer_open && animate && motion_enabled())
+    return; // Repeated crossings must not restart an in-flight transition.
   if (drawer_tick)
     gtk_widget_remove_tick_callback(window, drawer_tick);
   drawer_tick = 0;
