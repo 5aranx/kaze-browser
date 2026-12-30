@@ -61,8 +61,8 @@ static void refresh_scripts(void) {
             continue;
         WebKitUserContentManager *m = wk.web_view_get_user_content_manager(w);
         wk.user_content_manager_remove_all_scripts(m);
-        youtube_script(m);
         wk.user_content_manager_remove_all_style_sheets(m);
+        youtube_script(m);
         g_object_set_data(G_OBJECT(w),"zen-sheet",NULL);
         page_background(w);
         media_script(m);

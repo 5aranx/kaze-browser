@@ -3,6 +3,54 @@
     const fields = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
     const parse = JSON.parse;
     const hasAds = /"(?:adPlacements|playerAds|adSlots|adBreakHeartbeatParams)\\?"\s*:/;
+    // Feed ads are separate from player ads. Visit only known feed containers,
+    // never video descriptions, comments, tracking data or media URLs.
+    const feedAd = /"(?:adSlotRenderer|inFeedAdLayoutRenderer|promotedSparklesWebRenderer|displayAdRenderer|promotedVideoRenderer|adSlotViewModel)"\s*:/;
+    const containers = ['contents', 'items', 'results', 'tabs', 'tabRenderer', 'content',
+        'twoColumnBrowseResultsRenderer', 'singleColumnBrowseResultsRenderer',
+        'twoColumnSearchResultsRenderer', 'primaryContents', 'sectionListRenderer',
+        'itemSectionRenderer', 'richGridRenderer', 'richSectionRenderer', 'richShelfRenderer',
+        'twoColumnWatchNextResults', 'secondaryResults', 'onResponseReceivedActions',
+        'onResponseReceivedEndpoints', 'onResponseReceivedCommands', 'continuationItems',
+        'appendContinuationItemsAction', 'reloadContinuationItemsCommand', 'continuationContents',
+        'richGridContinuation', 'sectionListContinuation', 'itemSectionContinuation'];
+    function promoted(row) {
+        const card = row?.richItemRenderer?.content ?? row;
+        return !!(card?.adSlotRenderer || card?.inFeedAdLayoutRenderer ||
+            card?.promotedSparklesWebRenderer || card?.displayAdRenderer ||
+            card?.promotedVideoRenderer || card?.adSlotViewModel);
+    }
+    function feed(node, depth = 0) {
+        if (!node || typeof node !== 'object' || depth > 20) return node;
+        if (Array.isArray(node)) {
+            for (let i = node.length - 1; i >= 0; --i) {
+                if (promoted(node[i])) node.splice(i, 1);
+                else feed(node[i], depth + 1);
+            }
+        } else {
+            for (const key of Object.keys(node))
+                if (containers.includes(key)) feed(node[key], depth + 1);
+        }
+        return node;
+    }
+    // Some clients render a sponsored lockup without an ad-slot wrapper.
+    // Observe only new metadata, never match the title of an ordinary video.
+    const badge = '.yt-content-metadata-view-model__metadata-text, .yt-badge-shape__text, ytd-badge-supported-renderer, .badge-style-type-ad';
+    function mark(label) {
+        label.toggleAttribute('data-kaze-sponsored', /^(?:Sponsored|Ad)$/i.test(label.textContent.trim()));
+    }
+    new MutationObserver(changes => {
+        for (const change of changes) {
+            const parent = change.target.nodeType === 1 ? change.target : change.target.parentElement;
+            const label = parent?.closest(badge);
+            if (label) mark(label);
+            for (const node of change.addedNodes) {
+                if (node.nodeType !== 1) continue;
+                if (node.matches(badge)) mark(node);
+                for (const item of node.querySelectorAll(badge)) mark(item);
+            }
+        }
+    }).observe(document, {subtree: true, childList: true, characterData: true});
     function clean(value, depth = 0) {
         if (!value || typeof value !== 'object') return value;
         for (const item of Array.isArray(value) ? value : [value]) {
@@ -26,32 +74,35 @@
         return value;
     }
     // Inline watch-page bootstrap. Keep the original media URLs and player config.
-    for (const name of ['ytInitialPlayerResponse', 'playerResponse']) {
-        let value = clean(window[name]);
+    for (const name of ['ytInitialPlayerResponse', 'playerResponse', 'ytInitialData']) {
+        const filter = name === "ytInitialData" ? feed : clean;
+        let value = filter(window[name]);
         if (Object.getOwnPropertyDescriptor(window, name)?.configurable === false) continue;
         Object.defineProperty(window, name, {
             configurable: true, enumerable: true,
-            get: () => value, set: next => { value = clean(next); }
+            get: () => value, set: next => { value = filter(next); }
         });
     }
     JSON.parse = function(...args) {
         const value = Reflect.apply(parse, this, args);
-        return typeof args[0] === 'string' && hasAds.test(args[0]) ? clean(value) : value;
+        if (typeof args[0] !== 'string') return value;
+        if (feedAd.test(args[0])) feed(value);
+        return hasAds.test(args[0]) ? clean(value) : value;
     };
     // Subsequent videos can arrive through Fetch or XMLHttpRequest, without
     // navigation. Leave binary responses, streams and unrelated endpoints alone.
-    const endpoint = /^https?:\/\/(?:(?:[\w-]+\.)*youtube(?:-nocookie)?\.com|youtubei\.googleapis\.com)\/(?:youtubei\/v1\/)?(?:player|playlist|get_watch|watch|next|reel\/reel_item_watch)\/?(?:[?#]|$)/;
+    const endpoint = /^https?:\/\/(?:(?:[\w-]+\.)*youtube(?:-nocookie)?\.com|youtubei\.googleapis\.com)\/(?:youtubei\/v1\/)?(?:browse|search|player|playlist|get_watch|watch|next|reel\/reel_item_watch)\/?(?:[?#]|$)/;
     function text(value, depth = 0) {
-        if (typeof value !== 'string' || !hasAds.test(value)) return value;
+        if (typeof value !== 'string' || (!hasAds.test(value) && !feedAd.test(value))) return value;
         const prefix = value.startsWith(")]}'") ? value.slice(0, value.indexOf('\n') + 1) : '';
-        try { return prefix + JSON.stringify(clean(parse(value.slice(prefix.length)), depth)); }
+        try { return prefix + JSON.stringify(feed(clean(parse(value.slice(prefix.length)), depth))); }
         catch { return value; }
     }
     for (const method of ['json', 'text']) {
         const original = Response.prototype[method];
         Response.prototype[method] = function(...args) {
             const result = Reflect.apply(original, this, args);
-            return endpoint.test(this.url) ? result.then(method === 'json' ? clean : text) : result;
+            return endpoint.test(this.url) ? result.then(method === 'json' ? data => feed(clean(data)) : text) : result;
         };
     }
     for (const key of ['response', 'responseText']) {
@@ -61,7 +112,7 @@
         Object.defineProperty(proto, key, {...desc, get() {
             const value = desc.get.call(this);
             if (this.readyState !== 4 || !endpoint.test(this.responseURL)) return value;
-            return this.responseType === 'json' ? clean(value) : text(value);
+            return this.responseType === 'json' ? feed(clean(value)) : text(value);
         }});
     }
 })();

@@ -56,14 +56,22 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type","text/html")
         self.end_headers()
         if self.path=="/isolate":
-            self.wfile.write(b"""<script>
+            self.wfile.write(b"""<body><script>
+            var ytInitialData={contents:{richGridRenderer:{contents:[
+              {richItemRenderer:{content:{adSlotRenderer:{}}}},
+              {richItemRenderer:{content:{videoRenderer:{}}}},{continuationItemRenderer:{}}]}}};
             const cookie=document.cookie.includes('isolate=1'),stored=localStorage.getItem('isolate')==='1';
             var ytInitialPlayerResponse={adPlacements:[1],playerAds:[2],adSlots:[3],streamingData:{url:'ok'}};
             const next=JSON.parse('[{"playerResponse":{"adSlots":[4],"videoDetails":{"title":"ok"}}}]')[0].playerResponse;
             const p=ytInitialPlayerResponse;
-            document.title=cookie===stored && !p.adPlacements && !p.playerAds && !p.adSlots &&
+            document.body.insertAdjacentHTML('beforeend',
+              '<ytd-rich-item-renderer id="promo"><yt-lockup-view-model>Twin-screw Extruder for Puff Snacks<span class="yt-content-metadata-view-model__metadata-text">Sponsored</span> Saixin Machinery<button>Watch</button><button>Get quote</button></yt-lockup-view-model></ytd-rich-item-renderer>'+
+              '<ytd-rich-item-renderer id="normal">Sponsored<span class="yt-content-metadata-view-model__metadata-text">Regular channel</span></ytd-rich-item-renderer>');
+            setTimeout(()=>{document.title=ytInitialData.contents.richGridRenderer.contents.length===2 &&
+              getComputedStyle(document.getElementById('promo')).display==='none' &&
+              getComputedStyle(document.getElementById('normal')).display!=='none' && cookie===stored && !p.adPlacements && !p.playerAds && !p.adSlots &&
               p.streamingData.url==='ok' && !next.adSlots && next.videoDetails.title==='ok'
-              ?(cookie?'same':'clean'):'leak';
+              ?(cookie?'same':'clean'):'leak';},100);
             document.cookie='isolate=1';localStorage.setItem('isolate','1');
             </script>""")
             return

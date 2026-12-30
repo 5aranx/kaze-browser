@@ -85,6 +85,18 @@ static void youtube_script(WebKitUserContentManager *m) {
         WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,(const char *const *)urls,NULL);
     wk.user_content_manager_add_script(m,script);
     wk.user_script_unref(script);
+    const char *css =
+        ":is(ytd-rich-item-renderer,ytm-rich-item-renderer,ytd-video-renderer,"
+        "ytd-compact-video-renderer,yt-lockup-view-model,ytm-video-with-context-renderer)"
+        ":has(:is(ytd-ad-slot-renderer,ytm-ad-slot-renderer,yt-ad-slot-view-model,"
+        "ytd-in-feed-ad-layout-renderer,ytm-in-feed-ad-layout-renderer,"
+        "ytd-promoted-sparkles-web-renderer,.badge-style-type-ad,.yt-badge-shape--ad,"
+        "[data-kaze-sponsored],a[href*='googleadservices.com/pagead/'],"
+        "a[href*='doubleclick.net/aclk'])){display:none!important}";
+    WebKitUserStyleSheet *sheet=wk.user_style_sheet_new(css,WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
+        WEBKIT_USER_STYLE_LEVEL_USER,(const char *const *)urls,NULL);
+    wk.user_content_manager_add_style_sheet(m,sheet);
+    wk.user_style_sheet_unref(sheet);
 }
 static void set_filter(WebKitWebView *w) {
     g_autofree char *host=site_host(w);

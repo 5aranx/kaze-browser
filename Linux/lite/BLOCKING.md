@@ -2,7 +2,7 @@
 
 ## YouTube
 
-The player filter runs at document start on supported YouTube hosts. It removes known ad fields from initial player data, nested and serialized player responses, subsequent Fetch and XMLHttpRequest responses, and Shorts responses. It follows only recognized player fields to a limited depth. WebKit also hides selected promotional cards. The filter does not click buttons or change playback speed, position or volume. Ads encoded into video streams or delivered through unknown formats can still appear. Reload the tab after changing the blocking setting or a host exception.
+The player filter runs at document start on supported YouTube hosts. It removes known ad fields from initial player data, nested and serialized player responses, subsequent Fetch and XMLHttpRequest responses, and Shorts responses. It follows only recognized player fields to a limited depth. Kaze removes known sponsored entries from feed and search data, including continued results. WebKit hides cards with ad markers or an English Sponsored or Ad badge in the metadata. Matching skips video titles. Other languages and new layouts can still show ads. The filter does not click buttons or change playback speed, position or volume. Ads encoded into video streams or delivered through unknown formats can still appear. Reload the tab after changing the blocking setting or a host exception.
 
 ## uBlock Origin filter data
 
