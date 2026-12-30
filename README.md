@@ -6,9 +6,9 @@ Kaze is a lightweight Linux browser built with GTK 3 and WebKitGTK. Choose Dusk 
 
 ![Kaze’s Mount Fuji home page with auto-hide enabled](preview.png)
 
-## Kaze 1.3.4 for Linux
+## Kaze 1.4.0 for Linux
 
-Kaze now prefers gst-libav for software VP9 playback when available. In one 720p60 YouTube comparison, GTK redraws rose from 39.3 to 52.6 per second and average memory use fell from 897 to 887 MiB. [Read the playback tests](releases/v1.3.4.md).
+Kaze now sleeps eligible background tabs during sustained playback and shows live CPU and RAM usage. In a two-tab local playback test, memory fell from 259 to 197 MiB compared with v1.3.4. Single-tab YouTube memory stayed near 900 MiB. [Release notes](releases/v1.4.0.md) · [Playback tests](releases/v1.4.0-tests.md).
 
 Press **Ctrl+T** to find tabs, bookmarks and history using words from the title and address in any order. In History and Bookmarks, press Enter to open the first match.
 
@@ -57,11 +57,11 @@ Use the [setup script](packaging/arch/setup-repo.sh) for the latest GitHub relea
 
 #### Standalone Arch package
 
-Download the [x86_64 pacman package](https://github.com/5aranx/kaze-browser/releases/download/v1.3.4/kaze-browser-bin-1.3.4-1-x86_64.pkg.tar.zst) and its [SHA-256 checksum](https://github.com/5aranx/kaze-browser/releases/download/v1.3.4/kaze-browser-bin-1.3.4-1-x86_64.pkg.tar.zst.sha256) into the same directory. Then run
+Download the [x86_64 pacman package](https://github.com/5aranx/kaze-browser/releases/download/v1.4.0/kaze-browser-bin-1.4.0-1-x86_64.pkg.tar.zst) and its [SHA-256 checksum](https://github.com/5aranx/kaze-browser/releases/download/v1.4.0/kaze-browser-bin-1.4.0-1-x86_64.pkg.tar.zst.sha256) into the same directory. Then run
 
 ```sh
-sha256sum -c kaze-browser-bin-1.3.4-1-x86_64.pkg.tar.zst.sha256 &&
-sudo pacman -U ./kaze-browser-bin-1.3.4-1-x86_64.pkg.tar.zst
+sha256sum -c kaze-browser-bin-1.4.0-1-x86_64.pkg.tar.zst.sha256 &&
+sudo pacman -U ./kaze-browser-bin-1.4.0-1-x86_64.pkg.tar.zst
 ```
 
 Launch with `kaze-browser`. This standalone package is distributed through GitHub. Install new package files with `pacman -U` to upgrade. Choose either this package or the per-user installer to avoid duplicate launchers. [Arch build files](packaging/arch)
