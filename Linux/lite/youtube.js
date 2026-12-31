@@ -53,13 +53,18 @@
         label.toggleAttribute('data-kaze-sponsored', /^(?:Sponsored|Ad)$/i.test(label.textContent.trim()));
     }
     new MutationObserver(changes => {
-        // A single text edit (clock, live count, recycled badge) cannot
-        // introduce a new subtree. Avoid three sets and a second tree walk.
-        if (changes.length === 1 && changes[0].type === 'characterData') {
-            const parent = changes[0].target.parentElement;
-            const label = parent?.isConnected && parent.closest(badge);
-            if (label) mark(label);
-            return;
+        // Setting textContent replaces the text node (childList), while
+        // editing it in place emits characterData. Neither needs a subtree
+        // scan. A removal can also invalidate a previously sponsored label.
+        if (changes.length === 1) {
+            const {type, target, addedNodes} = changes[0];
+            if (type === 'characterData' || addedNodes.length === 0 ||
+                    (addedNodes.length === 1 && addedNodes[0].nodeType === 3)) {
+                const parent = target.nodeType === 1 ? target : target.parentElement;
+                const label = parent?.isConnected && parent.closest(badge);
+                if (label) mark(label);
+                return;
+            }
         }
         // A single insertion can generate hundreds of nested change records.
         // Scan each new subtree once, in this microtask, before the next paint.
@@ -70,6 +75,13 @@
             // contain feed cards. Keep processing other records in this batch.
             // A caption can update several text nodes with the same parent.
             // Cache only for this synchronous batch so reparenting stays safe.
+            // Children of a newly inserted element are already covered by
+            // that root's final scan, including labels changed in this batch.
+            if (roots?.has(parent)) {
+                for (const node of change.addedNodes)
+                    if (node.nodeType === 1 && node.isConnected) roots.add(node);
+                continue;
+            }
             if (parent !== previousParent) {
                 previousParent = parent;
                 skip = parent?.closest?.('.ytp-time-display, .ytp-caption-window-container, .ytp-progress-bar');
@@ -141,7 +153,7 @@
     }
     JSON.parse = function(input, reviver) {
         const value = parse(input, reviver);
-        if (typeof input !== 'string' || !adMarker.test(input)) return value;
+        if (!value || typeof value !== 'object' || typeof input !== 'string' || !adMarker.test(input)) return value;
         return filterResponse(value);
     };
     // Subsequent videos can arrive through Fetch or XMLHttpRequest, without

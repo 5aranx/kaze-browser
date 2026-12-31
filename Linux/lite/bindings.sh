@@ -7,6 +7,7 @@ xxd -i kaze-icon.png
 xxd -i home.webp
 xxd -i youtube.js
 xxd -i playback.js
+xxd -i youtube-render.css
 xxd -i -n domains_json_gz "${KAZE_TEST_RULES:-domains.json.gz}"
 xxd -i -n uassets_json_gz "${KAZE_TEST_UASSETS:-uassets.json.gz}"
 printf '#define FILTER_KEY "kaze-%s"\n' "$(sha256sum domains.json.gz uassets.json.gz filters.h | sha256sum | cut -c1-16)"

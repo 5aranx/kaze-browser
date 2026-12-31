@@ -1236,6 +1236,13 @@ void ui_start(int priv) {
     // and reduce heap growth without imposing a hard cap or forcing GC.
     // Apply before GTK starts threads. Explicit runtime options win.
     if (g_get_num_processors() <= 4 && !g_getenv("KAZE_SYSTEM_JS")) {
+        // Bound concurrent compiler and garbage collector workers on small
+        // machines. Keep both concurrent subsystems available during playback.
+        g_setenv("JSC_numberOfGCMarkers", "2", FALSE);
+        g_setenv("JSC_numberOfBaselineCompilerThreads", "1", FALSE);
+        g_setenv("JSC_numberOfDFGCompilerThreads", "1", FALSE);
+        g_setenv("JSC_minNumberOfWorklistThreads", "1", FALSE);
+        g_setenv("JSC_maxNumberOfWorklistThreads", "1", FALSE);
         g_setenv("JSC_useFTLJIT", "false", FALSE);
         g_setenv("JSC_smallHeapGrowthFactor", "1.6", FALSE);
         g_setenv("JSC_mediumHeapGrowthFactor", "1.4", FALSE);

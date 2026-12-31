@@ -62,7 +62,8 @@ async function check() {
     const root = {nodeType: 1, isConnected: true, childElementCount: 1,
         matches: () => false, closest: () => null,
         querySelectorAll: () => { scans++; return [label]; }};
-    const branch = {...root, parentElement: root};
+    let nestedLookups = 0;
+    const branch = {...root, parentElement: root, closest: () => { nestedLookups++; return null; }};
     const label = {...root, parentElement: branch, childElementCount: 0,
         textContent: 'Sponsored', closest: selector => selector.includes("badge") ? label : null, matches: () => true,
         toggleAttribute: (name, on) => marks.push([name, on])};
@@ -79,6 +80,7 @@ async function check() {
                {target: root, addedNodes: [branch]},
                {target: branch, addedNodes: [label]}]);
     assert.equal(scans, 1);
+    assert.equal(nestedLookups, 0);
     assert.deepEqual(marks, [['data-kaze-sponsored', true]]);
     label.textContent = 'Regular channel';
     mutations([{target: label, addedNodes: []}]);
@@ -92,6 +94,17 @@ async function check() {
     assert.deepEqual(marks.slice(2), [['data-kaze-sponsored', true], ['data-kaze-sponsored', false]]);
     assert.equal(scans, 1);
 
+    label.textContent = 'Sponsored';
+    mutations([{type: 'childList', target: label, addedNodes: [{nodeType: 3}]}]);
+    label.textContent = '';
+    mutations([{type: 'childList', target: label, addedNodes: []}]);
+    assert.deepEqual(marks.slice(4), [['data-kaze-sponsored', true], ['data-kaze-sponsored', false]]);
+    assert.equal(scans, 1);
+    // Element replacements must still scan new nested cards.
+    label.textContent = 'Ad';
+    mutations([{type: 'childList', target: page.document, addedNodes: [root]}]);
+    assert.equal(scans, 2);
+    assert.deepEqual(marks[6], ['data-kaze-sponsored', true]);
     assert.deepEqual(page.ytInitialPlayerResponse, media);
     page.playerResponse = adPlayer();
     assert.deepEqual(page.playerResponse, media);

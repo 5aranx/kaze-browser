@@ -2,6 +2,13 @@
 // Codec preference stays independent of the ad shield and site exceptions.
 static gboolean prefer_avc;
 static void playback_script(WebKitUserContentManager *manager) {
+    // Offscreen layout is independent of codec selection and shield status.
+    static const char *desktop[]={"https://www.youtube.com/*",NULL};
+    g_autofree char *css=g_strndup((const char *)youtube_render_css,youtube_render_css_len);
+    WebKitUserStyleSheet *sheet=wk.user_style_sheet_new(css,WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+        WEBKIT_USER_STYLE_LEVEL_USER,desktop,NULL);
+    wk.user_content_manager_add_style_sheet(manager,sheet);
+    wk.user_style_sheet_unref(sheet);
     if(!prefer_avc)return;
     static const char *sites[]={"https://www.youtube.com/*","https://youtube.com/*",
         "https://m.youtube.com/*","https://www.youtube-nocookie.com/*",NULL};

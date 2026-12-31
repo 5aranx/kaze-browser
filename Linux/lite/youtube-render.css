@@ -1,0 +1,16 @@
+/* Skip offscreen watch-page rows. Leave the player, feed containers,
+   continuation sentinels and visibility of sponsored items to their owners.
+   WebKit remembers each row's actual height once it has been laid out. */
+@supports (content-visibility: auto) and (contain-intrinsic-height: auto 100px) {
+    ytd-watch-flexy #related :is(ytd-compact-video-renderer,
+        ytd-compact-playlist-renderer, ytd-compact-radio-renderer,
+        yt-lockup-view-model):not(:focus-within) {
+        content-visibility: auto;
+        contain-intrinsic-height: auto 96px;
+    }
+
+    ytd-watch-flexy #comments ytd-comment-thread-renderer:not(:focus-within) {
+        content-visibility: auto;
+        contain-intrinsic-height: auto 128px;
+    }
+}

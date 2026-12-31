@@ -1,6 +1,6 @@
 pkgname=kaze-browser-bin
 pkgver=1.5.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Lightweight WebKitGTK browser with vertical tabs, workspaces and content filtering'
 arch=('x86_64')
 url='https://github.com/5aranx/kaze-browser'
@@ -14,7 +14,7 @@ conflicts=('kaze-browser')
 options=('!strip' '!debug')
 source=("Kaze-$pkgver-x86_64.tar.gz::$url/releases/download/v$pkgver/Kaze-x86_64.tar.gz"
         'kaze-browser.desktop')
-sha256sums=('8ed98460fa3f2c8b8e732cc3c611c8d08ba234c112d1f31eaa40b774ed9cd79d'
+sha256sums=('9ea13c13dcd24a53f87d6246540bb64e29d8ae7493e6adf285fe9ea1fcf74e14'
             'b9a3f2b33b8ab80a2b4499d746347b07a270d62e5c0e48ab3c2bad1916af0f87')
 
 package() {
