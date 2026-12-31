@@ -73,7 +73,7 @@ static gboolean memory_low(gint64 now){
 static gboolean sustained_media(WebKitWebView *web, gint64 now){
     if(!web || !g_object_get_data(G_OBJECT(web),"media"))return FALSE;
     gint64 start=GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(web),"media-start"));
-    return start && now-start>=30LL*G_USEC_PER_SEC;
+    return start && now-start>=20LL*G_USEC_PER_SEC;
 }
 static void media_event(WebKitUserContentManager *m,gpointer result,WebKitWebView *web){
     guint n=GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(web),"media"));

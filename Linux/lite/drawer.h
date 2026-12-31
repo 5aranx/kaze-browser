@@ -2,7 +2,7 @@
 enum { EXIT_GRACE_MS = 420 };
 static guint hover_timer, drawer_tick;
 static double drawer_fraction, drawer_from;
-static gboolean drawer_open;
+static gboolean drawer_open, pending_reveal;
 static gint64 drawer_start;
 
 static gboolean place_drawer(GtkOverlay *overlay, GtkWidget *child,
@@ -72,7 +72,12 @@ static gboolean crossing(GtkWidget *widget, GdkEventCrossing *e,
   if (!auto_hide || e->detail == GDK_NOTIFY_INFERIOR)
     return FALSE;
   gboolean entering = e->type == GDK_ENTER_NOTIFY;
+  // Movement across nested popup windows can repeat the same crossing.
+  // Preserve the original deadline; only the opposite direction cancels it.
+  if (hover_timer && pending_reveal == entering)
+    return FALSE;
   cancel_hover();
+  pending_reveal = entering;
   if (entering) {
     if (drawer_open)
       return FALSE;

@@ -11,12 +11,16 @@ static void workspace_dialog(gboolean rename) {
     gtk_dialog_set_default_response(GTK_DIALOG(dlg),GTK_RESPONSE_ACCEPT);
     if(rename)gtk_entry_set_text(GTK_ENTRY(field),spaces->pdata[active_space]);
     gtk_container_add(GTK_CONTAINER(box),field);
+    settings_note(box,"Workspace accent");
+    GtkWidget *accent=accent_picker(box,rename?(guint)active_space:spaces->len);
     gtk_widget_show_all(dlg);
     if(gtk_dialog_run(GTK_DIALOG(dlg))==GTK_RESPONSE_ACCEPT){
         g_autofree char *name=g_strdup(gtk_entry_get_text(GTK_ENTRY(field)));
         if(*g_strstrip(name)){
             g_signal_handlers_block_by_func(space_picker,select_space,NULL);
+            save_accent(accent,rename?(guint)active_space:spaces->len);
             if(rename){
+                apply_palette();
                 g_free(spaces->pdata[active_space]);
                 spaces->pdata[active_space]=g_strdup(name);
                 gtk_combo_box_text_remove(GTK_COMBO_BOX_TEXT(space_picker),active_space);

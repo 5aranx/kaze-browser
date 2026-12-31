@@ -49,6 +49,7 @@ static gboolean reloadable_page(WebKitWebView *w) {
     return state && state->committed_get && library_url(wk.web_view_get_uri(w));
 }
 #include "filters.h"
+#include "playback.h"
 #include "privacy.h"
 #include "sidebar.h"
 #include "zen.h"
@@ -62,6 +63,7 @@ static void refresh_scripts(void) {
         WebKitUserContentManager *m = wk.web_view_get_user_content_manager(w);
         wk.user_content_manager_remove_all_scripts(m);
         wk.user_content_manager_remove_all_style_sheets(m);
+        playback_script(m);
         youtube_script(m);
         g_object_set_data(G_OBJECT(w),"zen-sheet",NULL);
         page_background(w);
@@ -198,6 +200,7 @@ static void page_background(WebKitWebView *web) {
 static void page_glass_load(WebKitWebView *web,WebKitLoadEvent stage,gpointer unused){
     if(stage==WEBKIT_LOAD_COMMITTED || stage==WEBKIT_LOAD_FINISHED)page_background(web);
 }
+static const char *workspace_accent_css(void);
 static void apply_palette(void) {
     static GtkCssProvider *provider;
     if (!provider) {
@@ -214,6 +217,7 @@ static void apply_palette(void) {
         "@define-color bg #23283b; @define-color fg #eef0fc; @define-color tint #403656;"
         "@define-color field #333a51; @define-color selected #494f71; @define-color accent #c1bcff;"
         "@define-color muted #c0c7df;",
+        workspace_accent_css(),
         "@define-color line alpha(@fg,0.14); @define-color hover alpha(@accent,0.14);"
         "window,dialog,menu,popover,treeview,list,viewport,toolbar,headerbar,#kaze-tabs,#kaze-top,#kaze-toolbar,drawingarea "
         "{background:@bg;color:@fg;box-shadow:none;}"
@@ -331,7 +335,7 @@ static void action(GtkWidget *widget, gpointer data) {
         advanced_action(n);break;
     case 36: show_commands();break;
     case 37: float_video();break;
-    case 38: open_vault();break;
+    case 38: open_vault(FALSE);break;
     case 19: show_settings(); break;
     case 20: toggle_pair(); break;
     case 18:
@@ -905,7 +909,8 @@ static gboolean key(GtkWidget *w, GdkEventKey *e, gpointer data) {
             action(NULL, GINT_TO_POINTER(17));
             break;
         case GDK_KEY_k:
-            show_commands();
+            if(e->state&GDK_MOD1_MASK)open_vault(TRUE);
+            else show_commands();
             break;
         case GDK_KEY_l:
             if(e->state&GDK_SHIFT_MASK){
@@ -1242,6 +1247,8 @@ void ui_start(int priv) {
     gtk_init(NULL, NULL);
     install_icon();
     session_init();
+    prefer_avc=g_key_file_get_boolean(session,"window","youtubeAVC",NULL) ||
+        !g_strcmp0(g_getenv("KAZE_YOUTUBE_H264"),"1");
     if(g_key_file_has_key(session,"window","sidebarDwell",NULL))
         edge_dwell=CLAMP(g_key_file_get_integer(session,"window","sidebarDwell",NULL),100,1000);
     website_opacity=g_key_file_has_key(session,"window","websiteOpacity",NULL)
@@ -1479,6 +1486,7 @@ static void configure_web(WebKitWebView *view) {
     page_background(view);
     g_signal_connect(view,"load-changed",G_CALLBACK(page_glass_load),NULL);
     set_filter(view);
+    playback_script(wk.web_view_get_user_content_manager(view));
     youtube_script(wk.web_view_get_user_content_manager(view));
     privacy_script(wk.web_view_get_user_content_manager(view));
     extensions_apply(wk.web_view_get_user_content_manager(view));
@@ -1756,7 +1764,9 @@ void ui_row(int i, const unsigned char *text, size_t len, int selected) {
 static void remove_row(GtkWidget *w, gpointer data) { gtk_widget_destroy(w); }
 void ui_command(int action) {
     if(action>=1000) {
+        const char *old_accent=workspace_accent_css();
         active_space=action-1000;
+        if(old_accent!=workspace_accent_css())apply_palette();
         context=g_hash_table_lookup(contexts,GINT_TO_POINTER(active_space));
         g_signal_handlers_block_by_func(space_picker,select_space,NULL);
         gtk_combo_box_set_active(GTK_COMBO_BOX(space_picker),active_space);

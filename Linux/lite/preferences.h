@@ -67,6 +67,42 @@ static void settings_note(GtkWidget *box,const char *text) {
     gtk_widget_set_name(note,"settings-note");
     gtk_container_add(GTK_CONTAINER(box),note);
 }
+// Index by the same stable workspace slot as the storage container. A rename
+// keeps its colors, and private sessions never write these keys to disk.
+static const struct { const char *name, *mist, *dusk; } accents[]={
+    {"Iris · default","",""},
+    {"Pine","@define-color accent #18634f; @define-color tint #aedcc8;",
+            "@define-color accent #88e1be; @define-color tint #22504b;"},
+    {"Ocean","@define-color accent #1b5e95; @define-color tint #acd5ed;",
+             "@define-color accent #9cd7ff; @define-color tint #234666;"},
+    {"Sakura","@define-color accent #963e63; @define-color tint #f3cbd8;",
+              "@define-color accent #ffb5d0; @define-color tint #603a55;"},
+    {"Maple","@define-color accent #8c4a21; @define-color tint #f3d0ac;",
+             "@define-color accent #ffc08c; @define-color tint #5e4338;"}
+};
+static guint space_accent(guint space) {
+    char key[32];
+    g_snprintf(key,sizeof key,"accent%u",space);
+    guint index=g_key_file_get_integer(session,"workspaces",key,NULL);
+    return index<G_N_ELEMENTS(accents)?index:0;
+}
+static const char *workspace_accent_css(void) {
+    guint index=space_accent(active_space);
+    return light ? accents[index].mist : accents[index].dusk;
+}
+static GtkWidget *accent_picker(GtkWidget *box,guint space) {
+    GtkWidget *picker=gtk_combo_box_text_new();
+    for(guint i=0;i<G_N_ELEMENTS(accents);i++)
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(picker),accents[i].name);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(picker),space_accent(space));
+    gtk_container_add(GTK_CONTAINER(box),picker);
+    return picker;
+}
+static void save_accent(GtkWidget *picker,guint space) {
+    char key[32];
+    g_snprintf(key,sizeof key,"accent%u",space);
+    g_key_file_set_integer(session,"workspaces",key,gtk_combo_box_get_active(GTK_COMBO_BOX(picker)));
+}
 #include "updates.h"
 static void show_settings(void) {
     GtkWidget *dialog=gtk_dialog_new_with_buttons("Kaze Settings",GTK_WINDOW(window),
@@ -85,6 +121,8 @@ static void show_settings(void) {
     gtk_box_pack_start(GTK_BOX(layout),stack,TRUE,TRUE,0);
     GtkWidget *box=settings_page(stack,"Appearance","Theme and transparency");
     GtkWidget *theme=option(box,"Use the light Mist theme",light);
+    settings_note(box,"Accent for this workspace");
+    GtkWidget *accent=accent_picker(box,active_space);
     gboolean supported=supports_glass();
     settings_note(box,supported?"Toolbar and sidebar opacity (%)":"Transparency requires a composited display");
     GtkWidget *opacity=gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL,35,100,1);
@@ -143,9 +181,13 @@ static void show_settings(void) {
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(limit),live_limit);
     gtk_container_add(GTK_CONTAINER(box),limit);
     settings_note(box,"Sleeping tabs reload from their URLs. Active media, detected edits, loading pages and split tabs stay awake. Immediate Memory Saver can unload pinned tabs. Save work before switching.");
+    GtkWidget *avc=option(box,"Prefer H.264 on YouTube",prefer_avc);
+    settings_note(box,"Use this if your GPU decodes H.264 but not VP9. Higher resolutions or some streams may be unavailable. Reload YouTube after saving.");
+    decoder_status(box);
     update_settings(stack);
     gtk_widget_show_all(dialog);
     if(gtk_dialog_run(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT) {
+        save_accent(accent,active_space);
         light=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(theme));
         chrome_opacity=(int)gtk_range_get_value(GTK_RANGE(opacity));
         website_opacity=(int)gtk_range_get_value(GTK_RANGE(backdrop));
@@ -174,12 +216,15 @@ static void show_settings(void) {
         live_limit=gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(limit));
         if(live_limit && live_limit!=previous_limit && !saver)sleep_idle(NULL);
         schedule_sleep();
+        gboolean changed_codec=prefer_avc!=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(avc));
+        prefer_avc=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(avc));
+        g_key_file_set_boolean(session,"window","youtubeAVC",prefer_avc);
         if(exception) {
             if(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(exception)))
                 g_hash_table_add(allowed,g_strdup(host));
             else g_hash_table_remove(allowed,host);
-            refresh_scripts();
         }
+        if(exception || changed_codec)refresh_scripts();
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(block_item),
             gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(blocking)));
         for(guint i=0;i<views->len;i++) if(views->pdata[i]) set_filter(views->pdata[i]);

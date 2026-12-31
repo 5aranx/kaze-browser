@@ -111,35 +111,48 @@ static void float_video(void) {
 
 // Open the chosen vault through its registered desktop application. No page
 // data or credentials cross the boundary.
-static void open_vault(void) {
+static void open_vault(gboolean quick) {
     static const char *ids[]={"org.keepassxc.KeePassXC.desktop","org.gnome.World.Secrets.desktop",
         "com.bitwarden.desktop.desktop","bitwarden.desktop","1password.desktop",NULL};
     GList *apps=g_app_info_get_all();
-    GtkWidget *dialog=gtk_dialog_new_with_buttons("Password manager",GTK_WINDOW(window),
-        GTK_DIALOG_MODAL,"Cancel",GTK_RESPONSE_CANCEL,NULL);
-    GtkWidget *choices=gtk_combo_box_text_new();
+    g_autofree char *preferred=g_key_file_get_string(session,"window","vaultApp",NULL);
+    int selected=0;
     g_autoptr(GPtrArray) managers=g_ptr_array_new();
     for(GList *n=apps;n;n=n->next){
         const char *id=g_app_info_get_id(n->data);
         if(!id || !g_strv_contains(ids,id))continue;
+        if(!g_strcmp0(id,preferred)){
+            if(quick && g_app_info_launch(n->data,NULL,NULL,NULL)){
+                g_list_free_full(apps,g_object_unref);
+                return;
+            }
+            selected=managers->len;
+        }
         g_ptr_array_add(managers,n->data);
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(choices),g_app_info_get_display_name(n->data));
     }
+    GtkWidget *dialog=gtk_dialog_new_with_buttons("Password manager",GTK_WINDOW(window),
+        GTK_DIALOG_MODAL,"Cancel",GTK_RESPONSE_CANCEL,NULL);
+    GtkWidget *choices=gtk_combo_box_text_new();
+    for(guint i=0;i<managers->len;i++)
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(choices),g_app_info_get_display_name(managers->pdata[i]));
     GtkWidget *box=gtk_dialog_get_content_area(GTK_DIALOG(dialog));
     gtk_container_set_border_width(GTK_CONTAINER(box),18);
     gtk_container_add(GTK_CONTAINER(box),gtk_label_new(managers->len?
-        "Open your vault. Kaze does not read your passwords.":
+        "Ctrl+Alt+K opens your last choice. Kaze never reads your passwords.":
         "Install KeePassXC, Secrets, Bitwarden or 1Password to open it from Kaze."));
     gtk_container_add(GTK_CONTAINER(box),choices);
     gtk_widget_set_no_show_all(choices,!managers->len);
     if(managers->len){
-        gtk_combo_box_set_active(GTK_COMBO_BOX(choices),0);
+        gtk_combo_box_set_active(GTK_COMBO_BOX(choices),selected);
         gtk_dialog_add_button(GTK_DIALOG(dialog),"Open",GTK_RESPONSE_ACCEPT);
     }
     gtk_widget_show_all(dialog);
     if(gtk_dialog_run(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT){
         guint i=gtk_combo_box_get_active(GTK_COMBO_BOX(choices));
-        if(i<managers->len)g_app_info_launch(managers->pdata[i],NULL,NULL,NULL);
+        if(i<managers->len && g_app_info_launch(managers->pdata[i],NULL,NULL,NULL)){
+            g_key_file_set_string(session,"window","vaultApp",g_app_info_get_id(managers->pdata[i]));
+            session_save();
+        }
     }
     gtk_widget_destroy(dialog);
     g_list_free_full(apps,g_object_unref);

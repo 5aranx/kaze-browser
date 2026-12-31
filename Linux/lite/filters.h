@@ -56,7 +56,7 @@ static const char rules[] = "["
 ",{\"trigger\":{\"url-filter\":\"^https?://([^/]+\\\\.)?smartclip\\\\.net[:/]\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}"
 ",{\"trigger\":{\"url-filter\":\"^https?://([^/]+\\\\.)?imrworldwide\\\\.com[:/]\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}"
 ",{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"css-display-none\",\"selector\":\".adsbygoogle, ins.adsbygoogle, [id^=\\\"google_ads_\\\"], [id^=\\\"div-gpt-ad\\\"], [id^=\\\"taboola-\\\"], #taboola-below-article, iframe[src*=\\\"doubleclick.net\\\"], iframe[src*=\\\"googlesyndication\\\"], iframe[src*=\\\"amazon-adsystem\\\"], .ad-slot, .ad-slot-container, .top-banner-ad-container, .ad-leaderboard, .ad-billboard, .ad-giga, .ad-mpu, .ad-mrec, .ad-unit, .adunit, .adslot, .dfp-ad, .gpt-ad, .w_ad\"}}"
-",{\"trigger\":{\"url-filter\":\".*\",\"if-domain\":[\"youtube.com\",\"*.youtube.com\"]},\"action\":{\"type\":\"css-display-none\",\"selector\":\"ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer, ytd-display-ad-renderer, ytd-in-feed-ad-layout-renderer, ytd-banner-promo-renderer, ytd-companion-slot-renderer, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer\"}}"
+",{\"trigger\":{\"url-filter\":\".*\",\"if-domain\":[\"youtube.com\",\"*.youtube.com\"]},\"action\":{\"type\":\"css-display-none\",\"selector\":\"ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer, ytd-display-ad-renderer, ytd-promoted-video-renderer, ytd-compact-promoted-video-renderer, ytd-promoted-sparkles-text-search-renderer, ytd-in-feed-ad-layout-renderer, ytd-banner-promo-renderer, ytd-companion-slot-renderer, ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer\"}}"
 "]";
 static WebKitUserContentFilter *filter;
 static gboolean preparing, failed;
@@ -90,7 +90,8 @@ static void youtube_script(WebKitUserContentManager *m) {
         "ytd-compact-video-renderer,yt-lockup-view-model,ytm-video-with-context-renderer)"
         ":has(:is(ytd-ad-slot-renderer,ytm-ad-slot-renderer,yt-ad-slot-view-model,"
         "ytd-in-feed-ad-layout-renderer,ytm-in-feed-ad-layout-renderer,"
-        "ytd-promoted-sparkles-web-renderer,.badge-style-type-ad,.yt-badge-shape--ad,"
+        "ytd-promoted-sparkles-web-renderer,ytd-promoted-video-renderer,"
+        "ytd-compact-promoted-video-renderer,ytd-promoted-sparkles-text-search-renderer,.badge-style-type-ad,.yt-badge-shape--ad,"
         "[data-kaze-sponsored],a[href*='googleadservices.com/pagead/'],"
         "a[href*='doubleclick.net/aclk'])){display:none!important}";
     WebKitUserStyleSheet *sheet=wk.user_style_sheet_new(css,WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,

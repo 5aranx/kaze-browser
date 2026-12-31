@@ -228,8 +228,10 @@ static gint oldest_first(gconstpointer a,gconstpointer b) {
     const IdleTab *x=a,*y=b;
     return (x->since>y->since)-(x->since<y->since);
 }
-static gboolean may_evict(gboolean pressure,guint live,guint cap,gint64 age) {
-    return !pressure || (cap && live>cap) || age>=60LL*G_USEC_PER_SEC;
+static gboolean may_evict(gboolean pressure,gboolean media,guint live,guint cap,gint64 age) {
+    // Give media the next idle check, without a second timer or a forced GC.
+    gint64 grace=(media?20LL:60LL)*G_USEC_PER_SEC;
+    return !pressure || (cap && live>cap) || age>=grace;
 }
 static gboolean sleep_idle(gpointer unused) {
     if(saver){suspend_others();return TRUE;}
@@ -239,8 +241,8 @@ static gboolean sleep_idle(gpointer unused) {
     if(!live || (live==1 && view))return TRUE;
     // Reclaim eligible idle renderers while the user watches or listens.
     // Keep the configured limit intact so normal tab behavior resumes on pause.
-    gboolean pressure=!feather && adaptive &&
-        (sustained_media(view,now) || sustained_media(companion,now) || memory_low(now));
+    gboolean media=adaptive && (sustained_media(view,now) || sustained_media(companion,now));
+    gboolean pressure=!feather && adaptive && (media || memory_low(now));
     guint limit=(feather || pressure)?1:live_limit;
     if(!sleep_minutes && !limit)return TRUE;
     if(!sleep_minutes && live<=limit) return TRUE;
@@ -264,7 +266,7 @@ static gboolean sleep_idle(gpointer unused) {
         for(guint i=0;i<candidates->len && live>limit;i++) {
             IdleTab tab=g_array_index(candidates,IdleTab,i);
             // Recheck the cap after each discard. Remaining candidates are younger.
-            if(!may_evict(pressure,live,live_limit,now-tab.since))break;
+            if(!may_evict(pressure,media,live,live_limit,now-tab.since))break;
             discard(tab.index);
             removed++;
             live--;

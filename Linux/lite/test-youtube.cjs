@@ -83,6 +83,14 @@ async function check() {
     label.textContent = 'Regular channel';
     mutations([{target: label, addedNodes: []}]);
     assert.deepEqual(marks[1], ['data-kaze-sponsored', false]);
+    const edit = {type: 'characterData', target: {parentElement: label}};
+    label.textContent = 'Ad';
+    mutations([edit]);
+    label.textContent = 'Adventures';
+    mutations([edit]);
+    mutations([{type: 'characterData', target: {parentElement: null}}]);
+    assert.deepEqual(marks.slice(2), [['data-kaze-sponsored', true], ['data-kaze-sponsored', false]]);
+    assert.equal(scans, 1);
 
     assert.deepEqual(page.ytInitialPlayerResponse, media);
     page.playerResponse = adPlayer();
@@ -106,6 +114,19 @@ async function check() {
         assert.deepEqual(JSON.parse(new XMLHttpRequest(url, feed).responseText), continuation(organic));
     }
 
+    // Check each marker in isolation so another ad key cannot mask a missing match.
+    for (const key of ['compactPromotedVideoRenderer', 'promotedSparklesTextSearchRenderer']) {
+        const ad = {richItemRenderer: {content: {[key]: {}}}};
+        const rows = [ad, ad, organic[0], ad, organic[1], ad];
+        const body = JSON.stringify(continuation(rows));
+        assert.deepEqual(plain(pageParse(body)), continuation(organic));
+        assert.deepEqual(JSON.parse(await new Response(api + 'search', body).text()), continuation(organic));
+        page.ytInitialData = continuation(rows);
+        assert.equal(page.ytInitialData.onResponseReceivedActions[0].appendContinuationItemsAction.continuationItems, rows);
+        assert.deepEqual(rows, organic);
+        assert.equal(rows[0], organic[0]);
+    }
+
     const data = JSON.stringify(adPlayer());
     const prefix = ")]}'\n";
     for (const url of [api + 'player?key=test', api + 'reel/reel_item_watch',
@@ -127,8 +148,26 @@ async function check() {
         assert.deepEqual(await new Response(url, data).json(), adPlayer());
         assert.equal(new XMLHttpRequest(url, data).responseText, data);
     }
+    // A marker outside a feed or player envelope must leave the original
+    // string untouched, including its whitespace and large integer spelling.
+    const untouched = prefix + '{ "metadata": { "adSlots": [], "n": 9007199254740993 } }';
+    assert.equal(await new Response(api + 'player', untouched).text(), untouched);
+    assert.equal(new XMLHttpRequest(api + 'player', untouched).responseText, untouched);
+    const wrapped = new XMLHttpRequest(api + 'player', JSON.stringify(nested));
+    assert.deepEqual(JSON.parse(JSON.parse(wrapped.responseText).playerConfig.args.player_response), media);
     const malformed = '{"adSlots":';
     assert.equal(await new Response(api + 'player', malformed).text(), malformed);
     console.log('YouTube player, Shorts, feed, Fetch, XHR and passthrough checks passed');
 }
 check().catch(error => { console.error(error); process.exitCode = 1; });
+
+// Codec selection is independent of the shield. Unsupported AVC must never
+// take away the browser's existing playback options.
+for (const avc of [false,true]) {
+    const mse = {isTypeSupported: type => !type.includes('avc1') || avc};
+    vm.runInNewContext(readFileSync(join(__dirname,'playback.js'),'utf8'), {window:{MediaSource:mse}});
+    for (const codec of ['vp9','vp09.00.51.08','av01.0.04M.08'])
+        assert.equal(mse.isTypeSupported('video/webm; codecs="'+codec+'"'), !avc);
+    assert.equal(mse.isTypeSupported('audio/webm; codecs="opus"'), true);
+    assert.equal(mse.isTypeSupported('video/mp4; codecs="avc1.42E01E"'), avc);
+}

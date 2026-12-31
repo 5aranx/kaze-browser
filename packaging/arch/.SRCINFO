@@ -1,6 +1,6 @@
 pkgbase = kaze-browser-bin
 	pkgdesc = Lightweight WebKitGTK browser with vertical tabs, workspaces and content filtering
-	pkgver = 1.4.0
+	pkgver = 1.5.0
 	pkgrel = 1
 	url = https://github.com/5aranx/kaze-browser
 	arch = x86_64
@@ -15,16 +15,17 @@ pkgbase = kaze-browser-bin
 	depends = gdk-pixbuf2
 	depends = json-glib
 	depends = webkit2gtk-4.1>=2.40
+	depends = gst-plugin-va
 	optdepends = gst-plugins-good: additional media playback support
 	optdepends = gst-libav: additional audio and video codecs
 	optdepends = python: EasyList updates
-	provides = kaze-browser=1.4.0
+	provides = kaze-browser=1.5.0
 	conflicts = kaze-browser
 	options = !strip
 	options = !debug
-	source = Kaze-1.4.0-x86_64.tar.gz::https://github.com/5aranx/kaze-browser/releases/download/v1.4.0/Kaze-x86_64.tar.gz
+	source = Kaze-1.5.0-x86_64.tar.gz::https://github.com/5aranx/kaze-browser/releases/download/v1.5.0/Kaze-x86_64.tar.gz
 	source = kaze-browser.desktop
-	sha256sums = 5d0d4aad6a58f94d56c300f2f7bbd28ae93eb119d28938059078de6a7475dc9c
+	sha256sums = 8ed98460fa3f2c8b8e732cc3c611c8d08ba234c112d1f31eaa40b774ed9cd79d
 	sha256sums = b9a3f2b33b8ab80a2b4499d746347b07a270d62e5c0e48ab3c2bad1916af0f87
 
 pkgname = kaze-browser-bin

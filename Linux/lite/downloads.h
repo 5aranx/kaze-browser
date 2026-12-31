@@ -1,17 +1,50 @@
 #pragma once
 
 /* One session-only list per browser process. The list also works before WebKit loads. */
-static GtkWidget *dl_dialog, *dl_list, *dl_empty;
+static GtkWidget *dl_dialog, *dl_list, *dl_empty, *dl_clear;
 static guint dl_pending;
 
 static gboolean downloads_busy(void) { return dl_pending != 0; }
+
+static void dl_clear_finished(GtkButton *button,gpointer unused) {
+    GList *rows=gtk_container_get_children(GTK_CONTAINER(dl_list));
+    gboolean active=FALSE;
+    for(GList *item=rows;item;item=item->next) {
+        if(item->data==dl_empty)continue;
+        if(g_object_get_data(G_OBJECT(item->data),"finished"))
+            gtk_widget_destroy(item->data);
+        else active=TRUE;
+    }
+    g_list_free(rows);
+    gtk_widget_set_visible(dl_empty,!active);
+    gtk_widget_set_sensitive(dl_clear,FALSE);
+}
+
+static void dl_open_folder(GtkButton *button,gpointer unused) {
+    const char *path=g_object_get_data(G_OBJECT(button),"folder");
+    g_autoptr(GError) error=NULL;
+    g_autofree char *uri=g_filename_to_uri(path,NULL,&error);
+    // Open only a local directory selected by the user, never the download.
+    if(!uri || !g_file_test(path,G_FILE_TEST_IS_DIR) ||
+       !gtk_show_uri_on_window(GTK_WINDOW(dl_dialog),uri,gtk_get_current_event_time(),&error)){
+        GtkWidget *notice=gtk_message_dialog_new(GTK_WINDOW(dl_dialog),GTK_DIALOG_DESTROY_WITH_PARENT,
+            GTK_MESSAGE_ERROR,GTK_BUTTONS_CLOSE,"%s",error ? error->message : "Folder no longer exists.");
+        g_signal_connect_swapped(notice,"response",G_CALLBACK(gtk_widget_destroy),notice);
+        gtk_widget_show(notice);
+    }
+}
 
 static void downloads_show(void) {
     if (!dl_dialog) {
         dl_dialog = gtk_dialog_new_with_buttons("Downloads", GTK_WINDOW(window),
                                                 GTK_DIALOG_DESTROY_WITH_PARENT,
                                                 "_Close", GTK_RESPONSE_CLOSE, NULL);
-        gtk_window_set_default_size(GTK_WINDOW(dl_dialog), 480, 280);
+        gtk_window_set_default_size(GTK_WINDOW(dl_dialog), 540, 300);
+        dl_clear=gtk_button_new_with_label("Clear finished");
+        gtk_widget_set_sensitive(dl_clear,FALSE);
+        gtk_widget_set_tooltip_text(dl_clear,"Remove finished entries from this list and keep downloaded files");
+        g_signal_connect(dl_clear,"clicked",G_CALLBACK(dl_clear_finished),NULL);
+        gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dl_dialog))),dl_clear,FALSE,FALSE,0);
         g_signal_connect(dl_dialog, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
         g_signal_connect_swapped(dl_dialog, "response", G_CALLBACK(gtk_widget_hide), dl_dialog);
         GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
@@ -30,8 +63,11 @@ static void downloads_show(void) {
 static void dl_progress(WebKitDownload *download, GParamSpec *spec, GtkProgressBar *bar) {
     (void)spec;
     g_autofree char *size = g_format_size(wk.download_get_received_data_length(download));
-    gtk_progress_bar_set_text(bar, size);
-    gtk_progress_bar_set_fraction(bar, wk.download_get_estimated_progress(download));
+    if(g_object_get_data(G_OBJECT(bar),"failed"))return;
+    double fraction=wk.download_get_estimated_progress(download);
+    g_autofree char *progress=fraction>0 ? g_strdup_printf("%s · %.0f%%",size,fraction*100.) : NULL;
+    gtk_progress_bar_set_text(bar,progress ? progress : size);
+    gtk_progress_bar_set_fraction(bar,fraction);
 }
 
 static void dl_failed(WebKitDownload *download, GError *error, GtkProgressBar *bar) {
@@ -43,10 +79,20 @@ static void dl_failed(WebKitDownload *download, GError *error, GtkProgressBar *b
 }
 
 static void dl_saved(WebKitDownload *download, GtkProgressBar *bar) {
-    (void)download;
+    GtkWidget *row=gtk_widget_get_parent(GTK_WIDGET(bar));
+    if(!row)return;
+    g_object_set_data(G_OBJECT(row),"finished",GINT_TO_POINTER(1));
+    gtk_widget_set_sensitive(dl_clear,TRUE);
     if (!g_object_get_data(G_OBJECT(bar), "failed")) {
         gtk_progress_bar_set_fraction(bar, 1);
-        gtk_progress_bar_set_text(bar, "Saved");
+        g_autofree char *size=g_format_size(wk.download_get_received_data_length(download));
+        g_autofree char *saved=g_strdup_printf("Saved · %s",size);
+        gtk_progress_bar_set_text(bar,saved);
+        GtkWidget *folder=gtk_button_new_with_label("Open folder");
+        g_object_set_data_full(G_OBJECT(folder),"folder",g_object_steal_data(G_OBJECT(row),"folder"),g_free);
+        g_signal_connect(folder,"clicked",G_CALLBACK(dl_open_folder),NULL);
+        gtk_box_pack_end(GTK_BOX(row),folder,FALSE,FALSE,0);
+        gtk_widget_show(folder);
     }
 }
 
@@ -59,6 +105,7 @@ static void dl_add_row(WebKitDownload *download, const char *filename) {
     downloads_show();
     gtk_widget_hide(dl_empty);
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    g_object_set_data_full(G_OBJECT(row),"folder",g_path_get_dirname(filename),g_free);
     g_autofree char *name = g_filename_display_basename(filename);
     GtkWidget *label = gtk_label_new(name);
     gtk_label_set_max_width_chars(GTK_LABEL(label), 26);

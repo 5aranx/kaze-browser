@@ -9,8 +9,8 @@ static WebKitWebView *first;
 static void check_sustained_media(WebKitWebView *web) {
     media_event(NULL,NULL,web);
     gint64 start=GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(web),"media-start"));
-    g_assert(!sustained_media(web,start+29LL*G_USEC_PER_SEC));
-    g_assert(sustained_media(web,start+30LL*G_USEC_PER_SEC));
+    g_assert(!sustained_media(web,start+19LL*G_USEC_PER_SEC));
+    g_assert(sustained_media(web,start+20LL*G_USEC_PER_SEC));
     // A second embed joining and leaving doesn't stop the first one.
     media_event(NULL,NULL,web);
     media_stop(NULL,NULL,web);
@@ -390,6 +390,9 @@ static gboolean drive(gpointer unused) {
         g_assert(g_file_get_contents(path, &saved, NULL, NULL));
         g_assert_cmpstr(saved, ==, "saved");
         gtk_widget_hide(dl_dialog);
+        g_assert(gtk_widget_get_sensitive(dl_clear));
+        dl_clear_finished(NULL,NULL);
+        g_assert(gtk_widget_get_visible(dl_empty) && g_file_test(path,G_FILE_TEST_EXISTS));
         g_print("Download saved OK\n");
         show_launcher(NULL,NULL);
         gtk_entry_set_text(GTK_ENTRY(launch_field),wk.web_view_get_uri(view));
@@ -413,10 +416,12 @@ static gboolean drive(gpointer unused) {
         sleep_idle(NULL);
         g_assert(companion);
         check_sustained_media(companion);
-        g_assert(may_evict(TRUE,3,2,G_USEC_PER_SEC));
-        g_assert(!may_evict(TRUE,2,2,G_USEC_PER_SEC));
-        g_assert(!may_evict(TRUE,2,0,59LL*G_USEC_PER_SEC));
-        g_assert(may_evict(TRUE,2,0,60LL*G_USEC_PER_SEC));
+        g_assert(!may_evict(TRUE,TRUE,2,2,19LL*G_USEC_PER_SEC));
+        g_assert(may_evict(TRUE,TRUE,2,2,20LL*G_USEC_PER_SEC));
+        g_assert(may_evict(TRUE,FALSE,3,2,G_USEC_PER_SEC));
+        g_assert(!may_evict(TRUE,FALSE,2,2,G_USEC_PER_SEC));
+        g_assert(!may_evict(TRUE,FALSE,2,0,59LL*G_USEC_PER_SEC));
+        g_assert(may_evict(TRUE,FALSE,2,0,60LL*G_USEC_PER_SEC));
         schedule_trim();
         guint scheduled=trim_source;
         schedule_trim();

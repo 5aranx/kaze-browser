@@ -5,7 +5,7 @@
     const hasAds = /"(?:adPlacements|playerAds|adSlots|adBreakHeartbeatParams)\\?"\s*:/;
     // Feed ads are separate from player ads. Visit only known feed containers,
     // never video descriptions, comments, tracking data or media URLs.
-    const feedAd = /"(?:adSlotRenderer|inFeedAdLayoutRenderer|promotedSparklesWebRenderer|displayAdRenderer|promotedVideoRenderer|adSlotViewModel)"\s*:/;
+    const feedAd = /"(?:adSlotRenderer|inFeedAdLayoutRenderer|promotedSparklesWebRenderer|displayAdRenderer|promotedVideoRenderer|compactPromotedVideoRenderer|promotedSparklesTextSearchRenderer|adSlotViewModel)"\s*:/;
     // One negative scan for the common case of ad-free JSON.
     const adMarker = new RegExp(hasAds.source + '|' + feedAd.source);
     const containers = new Set(['contents', 'items', 'results', 'tabs', 'tabRenderer', 'content',
@@ -20,25 +20,47 @@
         const card = row?.richItemRenderer?.content ?? row;
         return !!(card?.adSlotRenderer || card?.inFeedAdLayoutRenderer ||
             card?.promotedSparklesWebRenderer || card?.displayAdRenderer ||
-            card?.promotedVideoRenderer || card?.adSlotViewModel);
+            card?.promotedVideoRenderer || card?.compactPromotedVideoRenderer ||
+            card?.promotedSparklesTextSearchRenderer || card?.adSlotViewModel);
     }
-    function feed(node, depth = 0) {
+    function feed(node, depth = 0, edits) {
         if (!node || typeof node !== 'object' || depth > 20) return node;
         if (Array.isArray(node)) {
-            for (let i = node.length - 1; i >= 0; --i) {
-                if (promoted(node[i])) node.splice(i, 1);
-                else feed(node[i], depth + 1);
+            // Compact in place. Splicing once per ad repeatedly shifts the
+            // same recommendations and creates an array for each deletion.
+            let write = 0;
+            for (let i = 0; i < node.length; ++i) {
+                const row = node[i];
+                if (promoted(row)) continue;
+                if (write !== i) node[write] = row;
+                ++write;
+                feed(row, depth + 1, edits);
+            }
+            if (write !== node.length) {
+                node.length = write;
+                if (edits) edits.changed = true;
             }
         } else {
             for (const key of Object.keys(node))
-                if (containers.has(key)) feed(node[key], depth + 1);
+                if (containers.has(key)) feed(node[key], depth + 1, edits);
         }
         return node;
     }
     // Some clients render a sponsored lockup without an ad-slot wrapper.
     // Observe only new metadata, never match the title of an ordinary video.
     const badge = '.yt-content-metadata-view-model__metadata-text, .yt-badge-shape__text, ytd-badge-supported-renderer, .badge-style-type-ad';
+    function mark(label) {
+        label.toggleAttribute('data-kaze-sponsored', /^(?:Sponsored|Ad)$/i.test(label.textContent.trim()));
+    }
     new MutationObserver(changes => {
+        // A single text edit (clock, live count, recycled badge) cannot
+        // introduce a new subtree. Avoid three sets and a second tree walk.
+        if (changes.length === 1 && changes[0].type === 'characterData') {
+            const parent = changes[0].target.parentElement;
+            const label = parent?.isConnected && parent.closest(badge);
+            if (label) mark(label);
+            return;
+        }
         // A single insertion can generate hundreds of nested change records.
         // Scan each new subtree once, in this microtask, before the next paint.
         let roots, parents, labels, previousParent, skip;
@@ -80,15 +102,15 @@
             if (root.childElementCount)
                 for (const item of root.querySelectorAll(badge)) labels.add(item);
         }
-        for (const label of labels)
-            label.toggleAttribute('data-kaze-sponsored', /^(?:Sponsored|Ad)$/i.test(label.textContent.trim()));
+        for (const label of labels) mark(label);
     }).observe(document, {subtree: true, childList: true, characterData: true});
-    function clean(value, depth = 0) {
+    function clean(value, depth = 0, edits) {
         if (!value || typeof value !== 'object') return value;
         for (const item of Array.isArray(value) ? value : [value]) {
             if (!item || typeof item !== 'object') continue;
             for (const key of fields) {
-                if (Object.hasOwn(item, key)) Reflect.deleteProperty(item, key);
+                if (!Object.hasOwn(item, key)) continue;
+                if (Reflect.deleteProperty(item, key) && edits) edits.changed = true;
             }
             // Only follow player envelopes, never walk the full video catalog.
             if (depth >= 3) continue;
@@ -98,8 +120,10 @@
                     if (!Object.hasOwn(owner, key)) continue;
                     const player = owner[key];
                     if (typeof player === 'string') {
-                        if (hasAds.test(player)) Reflect.set(owner, key, rewrite(player, depth + 1));
-                    } else clean(player, depth + 1);
+                        if (!hasAds.test(player)) continue;
+                        const filtered = rewrite(player, depth + 1);
+                        if (filtered !== player && Reflect.set(owner, key, filtered) && edits) edits.changed = true;
+                    } else clean(player, depth + 1, edits);
                 }
             }
         }
@@ -131,8 +155,14 @@
     }
     function rewrite(value, depth) {
         const prefix = value.startsWith(")]}'") ? value.slice(0, value.indexOf('\n') + 1) : '';
-        try { return prefix + JSON.stringify(feed(clean(parse(value.slice(prefix.length)), depth))); }
-        catch { return value; }
+        try {
+            // A marker in unrelated metadata must not cause a second large
+            // string allocation or change untouched response bytes.
+            const edits = {changed: false};
+            const data = parse(value.slice(prefix.length));
+            feed(clean(data, depth, edits), 0, edits);
+            return edits.changed ? prefix + JSON.stringify(data) : value;
+        } catch { return value; }
     }
     for (const method of ['json', 'text']) {
         const original = Response.prototype[method];
